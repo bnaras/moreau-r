@@ -1,0 +1,7 @@
+SEXP savvy_moreau_rust_default_settings__ffi(void);
+
+// methods and associated functions for MoreauSolver
+SEXP savvy_MoreauSolver_new__ffi(SEXP c_arg__n, SEXP c_arg__m, SEXP c_arg__P_row_offsets, SEXP c_arg__P_col_indices, SEXP c_arg__A_row_offsets, SEXP c_arg__A_col_indices, SEXP c_arg__cone_types, SEXP c_arg__cone_dims, SEXP c_arg__cone_nalpha, SEXP c_arg__cone_alphas, SEXP c_arg__settings, SEXP c_arg__ipm_settings, SEXP c_arg__num_threads, SEXP c_arg__enable_grad, SEXP c_arg__b_sparsity_pattern);
+SEXP savvy_MoreauSolver_num_threads__ffi(SEXP self__);
+SEXP savvy_MoreauSolver_setup__ffi(SEXP self__, SEXP c_arg__P_values, SEXP c_arg__A_values, SEXP c_arg__batch_size);
+SEXP savvy_MoreauSolver_solve__ffi(SEXP self__, SEXP c_arg__q, SEXP c_arg__b);

@@ -1,0 +1,38 @@
+Package: moreau
+Type: Package
+Title: Batched and Differentiable Conic Optimization Solver
+Version: 0.5.0
+Authors@R: c(
+    person("Balasubramanian", "Narasimhan", role = c("aut", "cre"),
+           email = "naras@stanford.edu"),
+    person("Parth", "Nobel", role = c("aut")),
+    person("Steven", "Diamond", role = c("aut")),
+    person("Shane", "Barratt", role = c("aut")),
+    person("The Moreau Project", role = c("cph")),
+    person("Paul", "Goulart", role = c("ctb", "cph"),
+           comment = "Author of 'Clarabel.rs', from which the CPU solver is derived"),
+    person("Yuwen", "Chen", role = c("ctb", "cph"),
+           comment = "Author of 'Clarabel.rs', from which the CPU solver is derived"),
+    person("Quill", "Healey III", role = c("ctb", "cph"),
+           comment = "Author of 'diffqcp', from which the differentiation pass is derived"),
+    person(given = "The authors of the dependency Rust crates", role = c("ctb"),
+           comment = "see inst/AUTHORS file for details"))
+Description: An interface to the 'Moreau' solver for convex conic
+    optimization problems with a quadratic objective. It solves linear,
+    quadratic, second-order cone, semidefinite, exponential cone and power
+    cone programs with an interior point method, solves batches of problems
+    that share a sparsity structure in parallel, accepts warm starts, and
+    computes derivatives of the solution with respect to the problem data.
+    The solver is written in 'Rust'.
+License: Apache License (== 2.0)
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+URL: https://github.com/moreau-project/moreau
+SystemRequirements: Cargo (Rust's package manager), rustc (>= 1.84.0), and GNU Make
+Imports:
+    cli,
+    methods
+Suggests:
+    Matrix,
+    tinytest
+Config/roxygen2/version: 8.1.1
