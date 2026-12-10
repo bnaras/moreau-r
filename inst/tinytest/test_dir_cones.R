@@ -45,6 +45,30 @@ check("dir_nonneg", sol)
 expect_equal(sol$x, c(1.6, 1.2), tolerance = 1e-6)
 expect_equal(length(sol$z_x), 2L)
 
+## A warm start takes the duals of the direct cones as well. A missing or
+## infinite value there is an error: the solver would end that solve and
+## every later one with a numerical error.
+dir_solver <- moreau_solver(
+  q = c(-1, -1),
+  A = rbind(c(1, 2), c(3, 1)),
+  b = c(4, 6),
+  cones = moreau_cones(nonneg = 2, dir_cones = moreau_dir_cone("nonneg", 1:2))
+)
+dir_cold <- moreau_solve(dir_solver)
+expect_identical(moreau_solve(dir_solver, warm_start = dir_cold)$status, "Solved")
+for (bad in c(NaN, NA, Inf, -Inf)) {
+  bad_start <- list(x = dir_cold$x, z = dir_cold$z, s = dir_cold$s,
+                    z_x = replace(dir_cold$z_x, 1, bad))
+  expect_error(moreau_solve(dir_solver, warm_start = bad_start),
+               "warm_start\\$z_x.*must\\s+not\\s+contain", info = format(bad))
+}
+## The solver is as good as before. Not to the last digit: here a second
+## solve on one solver object differs from the first by one unit in the last
+## place, with or without a warm start in between.
+dir_again <- moreau_solve(dir_solver)
+expect_identical(dir_again$status, "Solved")
+expect_equal(dir_again$x, dir_cold$x, tolerance = 1e-12)
+
 ## minimize ||x - c||^2 / 2  s.t. x >= 0 directly; no rows at all
 sol <- moreau(
   P = diag(3),

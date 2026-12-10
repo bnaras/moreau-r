@@ -24,7 +24,9 @@ or a list with elements \code{x}, \code{z}, \code{s} and optionally \code{z_x}. 
 warm-started solve ends with a status that is not in
 \code{warm_start_no_retry} (see \code{\link[=moreau_ipm_control]{moreau_ipm_control()}}), the problem is
 solved again without the warm start, with a warning; in a batch, only
-the problems concerned are replaced.}
+the problems concerned are replaced. That is also what happens to
+missing or infinite values in \code{z} or \code{s}, which end the solve with
+status \code{"NumericalError"}. In \code{x} or \code{z_x} they are an error.}
 
 \item{q, b}{for a compiled solver, the linear terms and right-hand sides of
 the batch: matrices with one problem per column, \code{n} by \code{batch_size} and

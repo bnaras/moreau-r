@@ -360,7 +360,9 @@ moreau_as_matrix <- function(solver, values, which = c("A", "P"), sparse = NULL)
 #'   warm-started solve ends with a status that is not in
 #'   `warm_start_no_retry` (see [moreau_ipm_control()]), the problem is
 #'   solved again without the warm start, with a warning; in a batch, only
-#'   the problems concerned are replaced.
+#'   the problems concerned are replaced. That is also what happens to
+#'   missing or infinite values in `z` or `s`, which end the solve with
+#'   status `"NumericalError"`. In `x` or `z_x` they are an error.
 #' @param q,b for a compiled solver, the linear terms and right-hand sides of
 #'   the batch: matrices with one problem per column, `n` by `batch_size` and
 #'   `m` by `batch_size`. A vector is taken as one problem.
@@ -744,16 +746,18 @@ check_warm_start <- function(warm_start, solver) {
     )
   }
   batch <- solver$batch_size
-  ## A warm start is a guess, so its values are not checked: the solver ends
-  ## a bad one with a numerical error, and the problem is solved again
-  ## without it.
+  ## A warm start is a guess, so the values of z and s are not checked: the
+  ## solver ends a bad one with a numerical error, and the problem is solved
+  ## again without it. Not so for x and z_x: after a missing or infinite
+  ## value there the solver ends every later solve with a numerical error as
+  ## well (Moreau 0.5.0), so these two are checked here.
   out <- list(
-    x = check_batch(warm_start$x, solver$n, batch, "warm_start$x", values = FALSE),
+    x = check_batch(warm_start$x, solver$n, batch, "warm_start$x", allow_inf = FALSE),
     z = check_batch(warm_start$z, solver$m, batch, "warm_start$z", values = FALSE),
     s = check_batch(warm_start$s, solver$m, batch, "warm_start$s", values = FALSE)
   )
   if (solver$xn > 0L && length(warm_start$z_x) > 0L) {
-    out$z_x <- check_batch(warm_start$z_x, solver$xn, batch, "warm_start$z_x", values = FALSE)
+    out$z_x <- check_batch(warm_start$z_x, solver$xn, batch, "warm_start$z_x", allow_inf = FALSE)
   }
   out
 }

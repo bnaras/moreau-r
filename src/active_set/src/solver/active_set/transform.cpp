@@ -8,6 +8,10 @@
  *
  * 
  * Simplified: ms=0 (no simple bounds), no AVI, no hierarchy.
+ *
+ * This file differs from Moreau v0.5.0: it was changed for the R package
+ * 'moreau'. memset() and memcpy() are not called for a problem without
+ * constraints, whose arrays are empty and whose pointers are null.
  */
 
 #include "moreau/solver/active_set/transform.hpp"
@@ -23,7 +27,7 @@ namespace moreau {
 void csr_to_dense(double* dense, int64_t rows, int64_t cols,
                   const int64_t* row_offsets, const int64_t* col_indices,
                   const double* values, bool symmetric) {
-    std::memset(dense, 0, rows * cols * sizeof(double));
+    if (rows > 0 && cols > 0) std::memset(dense, 0, rows * cols * sizeof(double));
     for (int64_t i = 0; i < rows; i++) {
         for (int64_t k = row_offsets[i]; k < row_offsets[i + 1]; k++) {
             int64_t j = col_indices[k];
@@ -132,7 +136,7 @@ int daqp_update_M(DaqpWorkspace* work, const double* A) {
 
     // Zero M before accumulation — required because the packed Rinv path
     // uses += to accumulate off-diagonal contributions.
-    std::memset(work->M, 0, m * n * sizeof(double));
+    if (m > 0) std::memset(work->M, 0, m * n * sizeof(double));
 
     if (work->Rinv != nullptr) {
         // M = A * Rinv (using packed upper-triangular Rinv)
@@ -152,7 +156,7 @@ int daqp_update_M(DaqpWorkspace* work, const double* A) {
         }
     } else {
         // Identity case: M = A
-        std::memcpy(work->M, A, m * n * sizeof(double));
+        if (m > 0) std::memcpy(work->M, A, m * n * sizeof(double));
     }
 
     // Reset workspace state

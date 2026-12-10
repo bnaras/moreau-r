@@ -9,6 +9,14 @@
 ## assertions on those classes (isinstance) are left out.
 ##
 ## Not ported:
+## - test_nan_warm_start_detected_as_numerical_error_cpu: a warm start with
+##   NaN in x, which Python solves, ends with NumericalError and solves again
+##   without the warm start. This package refuses NaN in x with an error, on
+##   purpose: after such a warm start the compiled solver of Moreau 0.5.0
+##   ends every later solve with NumericalError too, in Python as well. The
+##   Python test does not see that: it checks the warning and that x has no
+##   NaN. With NaN in z or s the second solve works; test_batch.R has that
+##   case, and the error for x.
 ## - test_warm_start_cpu_gpu_parity: needs CUDA.
 ## - test_to_warm_start_types, test_batched_warm_start_indexing,
 ##   test_solver_to_warm_start_type: tests of the Python classes WarmStart and
@@ -76,22 +84,6 @@ make_solver <- function(prob, batch_size = 1L, verbose = FALSE) {
   moreau_setup(solver, prob$P_values, prob$A_values)
   solver
 }
-
-## @moreau test_warm_start.py::test_nan_warm_start_detected_as_numerical_error_cpu
-prob <- simple_qp
-q <- cbind(c(1, -1))
-b <- cbind(c(1, 0, 0, 1, 1))
-ws <- list(
-  x = matrix(NaN, prob$n, 1),
-  z = matrix(1, prob$m, 1),
-  s = matrix(1, prob$m, 1)
-)
-solver <- make_solver(prob)
-r <- record_warnings(moreau_solve(solver, q, b, warm_start = ws))
-expect_false(anyNA(r$value$x))
-expect_identical(length(r$warnings), 1L)
-expect_true(grepl("NumericalError", r$warnings[1]))
-expect_true(grepl("without the warm start", r$warnings[1]))
 
 ## @moreau test_warm_start.py::test_warm_start_fewer_iterations
 prob <- simple_qp

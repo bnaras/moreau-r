@@ -196,9 +196,9 @@ expect_warning(
   "for\\s+problem\\s+2;\\s+solving\\s+it\\s+again"
 )
 
-## The values of a warm start are not checked. With NaN in z the solver ends
-## with a numerical error, and the problems concerned are solved again: here
-## two of four, which the warning names in the plural.
+## The values of z and s of a warm start are not checked. With NaN in z the
+## solver ends with a numerical error, and the problems concerned are solved
+## again: here two of four, which the warning names in the plural.
 nan4 <- list(x = cold4$x, z = cold4$z, s = cold4$s)
 nan4$z[, c(1, 3)] <- NaN
 expect_warning(
@@ -209,6 +209,23 @@ expect_identical(nan_retried$status, cold4$status)
 expect_identical(nan_retried$x[, c(1, 3)], cold4$x[, c(1, 3)])
 expect_identical(nan_retried$x[, c(2, 4)], warm4$x[, c(2, 4)])
 expect_identical(nan_retried$iterations, ifelse(1:4 %in% c(1, 3), cold4$iterations, warm4$iterations))
+## The same for an infinite value in s.
+inf4 <- list(x = cold4$x, z = cold4$z, s = replace(cold4$s, 1, Inf))
+expect_warning(inf_retried <- moreau_solve(solver, qs, bs, warm_start = inf4), "NumericalError")
+expect_identical(inf_retried$status, cold4$status)
+expect_identical(inf_retried$x[, 1], cold4$x[, 1])
+## The solver is as good as before.
+expect_identical(moreau_solve(solver, qs, bs)$x, cold4$x)
+
+## A missing or infinite value in x is an error: the solver would end that
+## solve and every later one with a numerical error.
+for (bad in c(NaN, NA, Inf, -Inf)) {
+  bad_x <- list(x = replace(cold4$x, 3, bad), z = cold4$z, s = cold4$s)
+  expect_error(moreau_solve(solver, qs, bs, warm_start = bad_x),
+               "warm_start\\$x.*must\\s+not\\s+contain", info = format(bad))
+}
+bad_x <- list(x = replace(cold$x, 1, NaN), z = cold$z, s = cold$s)
+expect_error(moreau_solve(one, warm_start = bad_x), "warm_start\\$x.*missing")
 
 ## --- An infinite right-hand side ---------------------------------------------------------
 ## minimize -x1 - x2  s.t. x1 + 2 x2 <= 4, 3 x1 + x2 <= Inf, x >= 0:

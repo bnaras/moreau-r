@@ -14,6 +14,8 @@
  * This file differs from Moreau v0.5.0: it was changed for the R package
  * 'moreau'. Verbose output goes to moreau_as_print() instead of std::cout,
  * and the setting max_threads limits the number of threads of a batch.
+ * memset() and memcpy() are not called for a problem without constraints,
+ * whose arrays are empty and whose pointers are null.
  */
 
 #include "moreau/solver/active_set/solver.hpp"
@@ -272,7 +274,7 @@ void ActiveSetSolver::solve(const double* q, const double* b) {
 
     // Cache RHS for backward pass
     std::memcpy(q_cached_.data(), q, batchSize_ * n_ * sizeof(double));
-    std::memcpy(b_cached_.data(), b, batchSize_ * m_ * sizeof(double));
+    if (m_ > 0) std::memcpy(b_cached_.data(), b, batchSize_ * m_ * sizeof(double));
 
     if (verbose_) {
         std::ostringstream out;
@@ -349,7 +351,7 @@ void ActiveSetSolver::solve_warm_start(const double* q, const double* b,
 
     // Cache RHS for backward pass
     std::memcpy(q_cached_.data(), q, batchSize_ * n_ * sizeof(double));
-    std::memcpy(b_cached_.data(), b, batchSize_ * m_ * sizeof(double));
+    if (m_ > 0) std::memcpy(b_cached_.data(), b, batchSize_ * m_ * sizeof(double));
 
     auto start = std::chrono::high_resolution_clock::now();
 
@@ -767,7 +769,7 @@ void ActiveSetSolver::extractSolution(int64_t batch_idx, const DaqpWorkspace& wo
         }
 
         // Build dual variables z
-        std::memset(z_out, 0, m * sizeof(double));
+        if (m > 0) std::memset(z_out, 0, m * sizeof(double));
         for (int i = 0; i < work.n_active; i++) {
             int idx = work.WS[i];
             if (work.sense[idx] & DAQP_LOWER)
@@ -789,8 +791,8 @@ void ActiveSetSolver::extractSolution(int64_t batch_idx, const DaqpWorkspace& wo
     } else {
         // Failure: zero out solution to avoid leaking stale data
         std::memset(x_out, 0, n * sizeof(double));
-        std::memset(s_out, 0, m * sizeof(double));
-        std::memset(z_out, 0, m * sizeof(double));
+        if (m > 0) std::memset(s_out, 0, m * sizeof(double));
+        if (m > 0) std::memset(z_out, 0, m * sizeof(double));
         obj_val[batch_idx] = 0.0;
     }
 }

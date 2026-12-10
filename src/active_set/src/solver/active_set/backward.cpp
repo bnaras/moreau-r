@@ -8,6 +8,10 @@
  *
  * Smoothed mode uses H_i = z_i^2 / (z_i^2 + μ) as a soft indicator of
  * constraint activity, matching the IPM's smoothed differentiation approach.
+ *
+ * This file differs from Moreau v0.5.0: it was changed for the R package
+ * 'moreau'. memset() and memcpy() are not called for a problem without
+ * constraints, whose arrays are empty and whose pointers are null.
  */
 
 #include "moreau/solver/active_set/backward.hpp"
@@ -150,8 +154,8 @@ static void backward_smoothed(
 
     std::memset(dH_out, 0, n * n * sizeof(double));
     std::memset(dq_out, 0, n * sizeof(double));
-    std::memset(dA_out, 0, m * n * sizeof(double));
-    std::memset(db_out, 0, m * sizeof(double));
+    if (m > 0) std::memset(dA_out, 0, m * n * sizeof(double));
+    if (m > 0) std::memset(db_out, 0, m * sizeof(double));
 
     // Compute central-path iterates (z_μ, s_μ) satisfying |s_μ| * |z_μ| = μ
     // z_mu preserves sign for correct adjoint (dA uses z_mu in A'*z derivative)
@@ -217,7 +221,7 @@ static void backward_smoothed(
         for (int j = 0; j < n; j++) Av1 += A[i * n + j] * v1[j];
         rhs[i] = Av1 - dz_bar[i] + (s_mu[i] / std::abs(z_mu[i])) * ds_bar[i];
     }
-    std::memcpy(v3, rhs, m * sizeof(double));
+    if (m > 0) std::memcpy(v3, rhs, m * sizeof(double));
 
     // Solve Schur * v3 = rhs
     if (!dense_cholesky(Schur, m)) {
@@ -286,8 +290,8 @@ static void backward_exact(
 
     std::memset(dH_out, 0, n * n * sizeof(double));
     std::memset(dq_out, 0, n * sizeof(double));
-    std::memset(dA_out, 0, m * n * sizeof(double));
-    std::memset(db_out, 0, m * sizeof(double));
+    if (m > 0) std::memset(dA_out, 0, m * n * sizeof(double));
+    if (m > 0) std::memset(db_out, 0, m * sizeof(double));
 
     // Map dz_bar → dlam_bar_S
     for (int k = 0; k < n_active; k++) {

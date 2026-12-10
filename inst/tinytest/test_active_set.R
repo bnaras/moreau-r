@@ -98,6 +98,28 @@ check("iter_settings_limit",
       moreau(P5, -c5, A5, b5, cones5,
              control = as_control(active_set = moreau_active_set_control(iter_limit = 1))))
 
+## --- A problem without constraints -----------------------------------------------------
+## x = -q / P. The arrays of the constraints are empty, which the solve, a
+## warm-started solve and both derivatives must cope with.
+free_P <- c(2, 4)
+free_q <- c(1, -2)
+for (method in c("exact", "smoothed")) {
+  free <- moreau_solver(
+    diag(free_P), free_q, matrix(0, 0, 2), numeric(0), moreau_cones(),
+    control = as_control(enable_grad = TRUE,
+                         active_set = moreau_active_set_control(diff_method = method))
+  )
+  free_cold <- moreau_solve(free)
+  expect_identical(free_cold$status, "Solved", info = method)
+  expect_equal(free_cold$x, -free_q / free_P, tolerance = 1e-9, info = method)
+  free_warm <- moreau_solve(free, warm_start = free_cold)
+  expect_identical(free_warm$status, "Solved", info = method)
+  expect_equal(free_warm$x, free_cold$x, tolerance = 1e-9, info = method)
+  g <- moreau_backward(free, dx = c(1, 1))
+  expect_equal(g$dq, -1 / free_P, tolerance = 1e-6, info = method)
+  expect_identical(length(g$db), 0L, info = method)
+}
+
 ## The defaults of moreau_active_set_control() are the defaults of the C++
 ## solver. Two settings of the C++ solver are not in it: the time limit,
 ## which comes from moreau_control(), and the thread limit, which comes
