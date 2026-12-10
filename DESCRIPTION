@@ -34,7 +34,9 @@ License: Apache License (== 2.0)
 Copyright: file inst/COPYRIGHTS
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
-URL: https://github.com/moreau-project/moreau
+URL: https://github.com/bnaras/moreau-r,
+    https://github.com/moreau-project/moreau
+BugReports: https://github.com/bnaras/moreau-r/issues
 SystemRequirements: Cargo (Rust's package manager), rustc (>= 1.84.0), and GNU Make
 Imports:
     cli,

@@ -18,7 +18,9 @@ where \eqn{\mathcal{K}} is a product of cones described with
 \seealso{
 Useful links:
 \itemize{
+  \item \url{https://github.com/bnaras/moreau-r}
   \item \url{https://github.com/moreau-project/moreau}
+  \item Report bugs at \url{https://github.com/bnaras/moreau-r/issues}
 }
 
 }

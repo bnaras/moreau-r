@@ -19,10 +19,17 @@ The package offers:
 
 ## Installation
 
-The package is compiled from source and needs a Rust toolchain: Cargo and
-rustc (>= 1.84.0), see <https://rust-lang.org/tools/install/>. The Rust
-crates it is built from are part of the source package, so the installation
-does not use the network.
+Binary packages for Windows, macOS and Linux are on r-universe:
+
+```r
+install.packages("moreau",
+                 repos = c("https://bnaras.r-universe.dev", "https://cloud.r-project.org"))
+```
+
+Built from source, the package needs a Rust toolchain: Cargo and rustc
+(>= 1.84.0), see <https://rust-lang.org/tools/install/>. The Rust crates it
+is built from are part of the source package, so the installation does not
+use the network.
 
 ## Example
 
