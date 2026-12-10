@@ -6,7 +6,10 @@
 #' @param device where to solve: `"auto"` or `"cpu"`. Both select the CPU,
 #'   the only device this package provides; see [moreau_available_devices()].
 #' @param threads the largest number of threads a solve may use. The default
-#'   is the option `moreau.threads`, or 2 if that option is not set.
+#'   is the option `moreau.threads`. If that option is not set, the default
+#'   is half of the logical cores of the machine (at least 1), and no more
+#'   than the environment variable `OMP_THREAD_LIMIT` when that is set. A
+#'   value given here or in the option is used as it is.
 #' @param enable_grad whether to keep what is needed to differentiate the
 #'   solution with respect to the problem data.
 #' @param max_iter maximum number of iterations.
@@ -24,7 +27,7 @@
 #' @export
 moreau_control <- function(solver = c("auto", "ipm"),
                            device = c("auto", "cpu"),
-                           threads = getOption("moreau.threads", 2L),
+                           threads = default_threads(),
                            enable_grad = FALSE,
                            max_iter = 200L,
                            time_limit = Inf,
@@ -187,6 +190,25 @@ moreau_ipm_control <- function(tol_gap_abs = 1e-8,
 #' @export
 moreau_available_devices <- function() {
   "cpu"
+}
+
+## The default of `threads`: the option `moreau.threads` when set; otherwise
+## half of the logical cores, at least 1, and at most `OMP_THREAD_LIMIT` when
+## that variable holds a positive whole number. This is the rule of package
+## 'data.table': a session on a shared machine does not take every core, and
+## a check farm that sets `OMP_THREAD_LIMIT` is obeyed.
+default_threads <- function() {
+  option <- getOption("moreau.threads")
+  if (!is.null(option)) {
+    return(option)
+  }
+  cores <- parallel::detectCores(logical = TRUE)
+  threads <- if (is.na(cores)) 1L else max(1L, cores %/% 2L)
+  limit <- Sys.getenv("OMP_THREAD_LIMIT")
+  if (grepl("^[0-9]{1,9}$", limit) && as.integer(limit) >= 1L) {
+    threads <- min(threads, as.integer(limit))
+  }
+  threads
 }
 
 ## The settings the Rust side takes, as two named lists.

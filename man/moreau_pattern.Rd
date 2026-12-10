@@ -47,7 +47,8 @@ the pattern. Each has its own value and its own gradient.
 }
 \examples{
 A <- rbind(c(1, 1), c(1, 0), c(0, 1))
-solver <- moreau_compiled_solver(diag(2), A, moreau_cones(zero = 1, nonneg = 2))
+solver <- moreau_compiled_solver(diag(2), A, moreau_cones(zero = 1, nonneg = 2),
+                                 control = moreau_control(threads = 2))
 pat <- moreau_pattern(solver)
 pat$A
 ## The values of A in that order, and back

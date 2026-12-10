@@ -7,7 +7,7 @@
 moreau_control(
   solver = c("auto", "ipm"),
   device = c("auto", "cpu"),
-  threads = getOption("moreau.threads", 2L),
+  threads = default_threads(),
   enable_grad = FALSE,
   max_iter = 200L,
   time_limit = Inf,
@@ -26,7 +26,10 @@ provides.}
 the only device this package provides; see \code{\link[=moreau_available_devices]{moreau_available_devices()}}.}
 
 \item{threads}{the largest number of threads a solve may use. The default
-is the option \code{moreau.threads}, or 2 if that option is not set.}
+is the option \code{moreau.threads}. If that option is not set, the default
+is half of the logical cores of the machine (at least 1), and no more
+than the environment variable \code{OMP_THREAD_LIMIT} when that is set. A
+value given here or in the option is used as it is.}
 
 \item{enable_grad}{whether to keep what is needed to differentiate the
 solution with respect to the problem data.}

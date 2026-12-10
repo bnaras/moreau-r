@@ -75,7 +75,8 @@ extracts the values of a matrix \code{M} in the right order.
 P <- diag(2)
 A <- rbind(c(1, 1), c(1, 0), c(0, 1))
 solver <- moreau_compiled_solver(P, A, moreau_cones(zero = 1, nonneg = 2),
-                                 batch_size = 4)
+                                 batch_size = 4,
+                                 control = moreau_control(threads = 2))
 q <- rbind(c(2, 1, 0, -1), c(1, 1, 1, 1))
 b <- matrix(c(1, 0.7, 0.7), nrow = 3, ncol = 4)
 sol <- moreau_solve(solver, q, b)

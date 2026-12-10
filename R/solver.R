@@ -170,7 +170,8 @@ moreau_solver <- function(P = NULL, q, A, b, cones, control = moreau_control()) 
 #' P <- diag(2)
 #' A <- rbind(c(1, 1), c(1, 0), c(0, 1))
 #' solver <- moreau_compiled_solver(P, A, moreau_cones(zero = 1, nonneg = 2),
-#'                                  batch_size = 4)
+#'                                  batch_size = 4,
+#'                                  control = moreau_control(threads = 2))
 #' q <- rbind(c(2, 1, 0, -1), c(1, 1, 1, 1))
 #' b <- matrix(c(1, 0.7, 0.7), nrow = 3, ncol = 4)
 #' sol <- moreau_solve(solver, q, b)
@@ -288,7 +289,8 @@ moreau_setup <- function(solver, P_values = NULL, A_values = NULL) {
 #'   list of such matrices, one per problem.
 #' @examples
 #' A <- rbind(c(1, 1), c(1, 0), c(0, 1))
-#' solver <- moreau_compiled_solver(diag(2), A, moreau_cones(zero = 1, nonneg = 2))
+#' solver <- moreau_compiled_solver(diag(2), A, moreau_cones(zero = 1, nonneg = 2),
+#'                                  control = moreau_control(threads = 2))
 #' pat <- moreau_pattern(solver)
 #' pat$A
 #' ## The values of A in that order, and back
