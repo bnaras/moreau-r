@@ -11,7 +11,8 @@ moreau_cones(
   psd = integer(),
   exp = 0L,
   power = numeric(),
-  gen_power = list()
+  gen_power = list(),
+  dir_cones = list()
 )
 }
 \arguments{
@@ -38,6 +39,10 @@ rows.}
 element is a list with \code{alpha}, a vector of positive exponents that sum
 to 1, and \code{dim2}, the dimension of the norm-bounded part. Such a cone
 takes \code{length(alpha) + dim2} rows.}
+
+\item{dir_cones}{direct cones, which constrain entries of \code{x} itself and
+take no rows of \code{A}: one object from \code{\link[=moreau_dir_cone]{moreau_dir_cone()}} or a list of
+them. No entry of \code{x} may belong to more than one direct cone.}
 }
 \value{
 an object of class \code{moreau_cones}.
@@ -48,7 +53,28 @@ cones. The rows of \code{A} and \code{b} must be ordered as the cones are listed
 here: zero, nonnegative, second-order, positive semidefinite, exponential,
 power, generalized power.
 }
+\details{
+Within the rows of a cone, the order is:
+\describe{
+\item{second-order}{\verb{(t, v)} with \eqn{\|v\|_2 \le t}.}
+\item{positive semidefinite}{the upper triangle of the matrix, column by
+column, with off-diagonal entries scaled by \code{sqrt(2)}.}
+\item{exponential}{\verb{(u, v, w)} with \eqn{v > 0} and
+\eqn{w \ge v \exp(u / v)}.}
+\item{power}{\verb{(s1, s2, s3)} with
+\eqn{s_1^{\alpha} s_2^{1 - \alpha} \ge |s_3|} and
+\eqn{s_1, s_2 \ge 0}.}
+\item{generalized power}{\verb{(p, w)} with
+\eqn{\prod_i p_i^{\alpha_i} \ge \|w\|_2} and \eqn{p \ge 0}.}
+}
+}
 \examples{
 ## One equality row and two inequality rows
 moreau_cones(zero = 1, nonneg = 2)
+
+## A second-order cone of dimension 3 and one 2 by 2 semidefinite cone
+moreau_cones(soc = 3, psd = 2)
+
+## x[1] and x[2] nonnegative, without rows of A
+moreau_cones(nonneg = 2, dir_cones = moreau_dir_cone("nonneg", 1:2))
 }

@@ -79,8 +79,8 @@ NULL
 
 ### associated functions for MoreauSolver
 
-`MoreauSolver`$`new` <- function(`n`, `m`, `P_row_offsets`, `P_col_indices`, `A_row_offsets`, `A_col_indices`, `cone_types`, `cone_dims`, `cone_nalpha`, `cone_alphas`, `settings`, `ipm_settings`, `num_threads`, `enable_grad`, `b_sparsity_pattern` = NULL) {
-  .savvy_wrap_MoreauSolver(.Call(savvy_MoreauSolver_new__impl, `n`, `m`, `P_row_offsets`, `P_col_indices`, `A_row_offsets`, `A_col_indices`, `cone_types`, `cone_dims`, `cone_nalpha`, `cone_alphas`, `settings`, `ipm_settings`, `num_threads`, `enable_grad`, `b_sparsity_pattern`))
+`MoreauSolver`$`new` <- function(`n`, `m`, `P_row_offsets`, `P_col_indices`, `A_row_offsets`, `A_col_indices`, `cone_types`, `cone_dims`, `cone_nalpha`, `cone_alphas`, `dir_types`, `dir_nidx`, `dir_dims`, `dir_nalpha`, `dir_indices`, `dir_alphas`, `settings`, `ipm_settings`, `num_threads`, `enable_grad`, `b_sparsity_pattern` = NULL) {
+  .savvy_wrap_MoreauSolver(.Call(savvy_MoreauSolver_new__impl, `n`, `m`, `P_row_offsets`, `P_col_indices`, `A_row_offsets`, `A_col_indices`, `cone_types`, `cone_dims`, `cone_nalpha`, `cone_alphas`, `dir_types`, `dir_nidx`, `dir_dims`, `dir_nalpha`, `dir_indices`, `dir_alphas`, `settings`, `ipm_settings`, `num_threads`, `enable_grad`, `b_sparsity_pattern`))
 }
 
 

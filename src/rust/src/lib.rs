@@ -85,12 +85,13 @@ fn scalar_string(v: Sexp, name: &str) -> savvy::Result<String> {
 //           gen_power: dimension of the norm-bounded part; otherwise unused
 //   nalpha  number of exponents this cone takes from `alphas`
 //           (power: 1; gen_power: its number of exponents; otherwise 0)
+// Returns the cones and the number of constraint rows they take.
 fn parse_cones(
     types: &IntegerSexp,
     dims: &IntegerSexp,
     nalpha: &IntegerSexp,
     alphas: &RealSexp,
-) -> savvy::Result<Vec<SupportedConeT<f64>>> {
+) -> savvy::Result<(Vec<SupportedConeT<f64>>, usize)> {
     let types = types.as_slice();
     let dims = dims.as_slice();
     let nalpha = nalpha.as_slice();
@@ -101,6 +102,7 @@ fn parse_cones(
     }
 
     let mut cones = Vec::with_capacity(types.len());
+    let mut rows = 0usize;
     let mut next_alpha = 0usize;
     for i in 0..types.len() {
         let dim = to_usize(dims[i], "a cone dimension")?;
@@ -111,25 +113,162 @@ fn parse_cones(
         let a = &alphas[next_alpha..next_alpha + na];
         next_alpha += na;
 
-        let cone = match types[i] {
-            CONE_ZERO => SupportedConeT::ZeroConeT(dim),
-            CONE_NONNEG => SupportedConeT::NonnegativeConeT(dim),
-            CONE_SOC => SupportedConeT::SecondOrderConeT(dim),
-            CONE_PSD => SupportedConeT::PSDTriangleConeT(dim),
-            CONE_EXP => SupportedConeT::ExponentialConeT(),
+        let (cone, cone_rows) = match types[i] {
+            CONE_ZERO => (SupportedConeT::ZeroConeT(dim), dim),
+            CONE_NONNEG => (SupportedConeT::NonnegativeConeT(dim), dim),
+            CONE_SOC => (SupportedConeT::SecondOrderConeT(dim), dim),
+            CONE_PSD => (SupportedConeT::PSDTriangleConeT(dim), dim * (dim + 1) / 2),
+            CONE_EXP => (SupportedConeT::ExponentialConeT(), 3),
             CONE_POWER => {
                 if na != 1 {
                     return Err(err("a power cone takes exactly one exponent"));
                 }
-                SupportedConeT::PowerConeT(a[0])
+                (SupportedConeT::PowerConeT(a[0]), 3)
             }
-            CONE_GEN_POWER => SupportedConeT::GenPowerConeT(a.to_vec(), dim),
+            CONE_GEN_POWER => (SupportedConeT::GenPowerConeT(a.to_vec(), dim), na + dim),
             other => return Err(err(format!("unknown cone type code {other}"))),
         };
         cones.push(cone);
+        rows += cone_rows;
     }
     if next_alpha != alphas.len() {
         return Err(err("cone exponent vector is longer than the cones require"));
+    }
+    Ok((cones, rows))
+}
+
+// Check that row offsets and column indices describe a CSR matrix with
+// `nrow` rows and `ncol` columns.
+fn check_csr(
+    row_offsets: &[usize],
+    col_indices: &[usize],
+    nrow: usize,
+    ncol: usize,
+    what: &str,
+) -> savvy::Result<()> {
+    if row_offsets.len() != nrow + 1 {
+        return Err(err(format!("{what} must have one row offset per row plus one")));
+    }
+    if row_offsets[0] != 0 || row_offsets[nrow] != col_indices.len() {
+        return Err(err(format!(
+            "the row offsets of {what} do not match its number of entries"
+        )));
+    }
+    if row_offsets.windows(2).any(|w| w[0] > w[1]) {
+        return Err(err(format!("the row offsets of {what} must not decrease")));
+    }
+    if col_indices.iter().any(|&j| j >= ncol) {
+        return Err(err(format!("a column index of {what} is out of range")));
+    }
+    Ok(())
+}
+
+// Direct cones constrain entries of x itself and take no rows of A. They
+// arrive as four parallel vectors, one entry per cone, plus two flat vectors:
+//   types    cone type code (the zero cone is not a direct cone)
+//   nidx     number of entries this cone takes from `indices`
+//   dims     psd: matrix side; gen_power: dimension of the norm-bounded
+//            part; otherwise unused
+//   nalpha   number of exponents this cone takes from `alphas`
+//   indices  0-based positions in x, cone after cone, in cone-internal order
+//   alphas   exponents, cone after cone
+// Every index must lie below `n`, and no index may appear twice.
+fn parse_dir_cones(
+    n: usize,
+    types: &IntegerSexp,
+    nidx: &IntegerSexp,
+    dims: &IntegerSexp,
+    nalpha: &IntegerSexp,
+    indices: &IntegerSexp,
+    alphas: &RealSexp,
+) -> savvy::Result<Vec<SupportedXConeT>> {
+    let types = types.as_slice();
+    let nidx = nidx.as_slice();
+    let dims = dims.as_slice();
+    let nalpha = nalpha.as_slice();
+    let indices = indices.as_slice();
+    let alphas = alphas.as_slice();
+
+    if nidx.len() != types.len() || dims.len() != types.len() || nalpha.len() != types.len() {
+        return Err(err(
+            "direct cone type, index-count, dimension and exponent-count vectors differ in length",
+        ));
+    }
+
+    let mut used = vec![false; n];
+    let mut cones = Vec::with_capacity(types.len());
+    let mut next_index = 0usize;
+    let mut next_alpha = 0usize;
+    for i in 0..types.len() {
+        let ni = to_usize(nidx[i], "a direct cone index count")?;
+        let dim = to_usize(dims[i], "a direct cone dimension")?;
+        let na = to_usize(nalpha[i], "a direct cone exponent count")?;
+        if next_index + ni > indices.len() {
+            return Err(err("direct cone index vector is shorter than the cones require"));
+        }
+        if next_alpha + na > alphas.len() {
+            return Err(err("direct cone exponent vector is shorter than the cones require"));
+        }
+        let mut ix = Vec::with_capacity(ni);
+        for &v in &indices[next_index..next_index + ni] {
+            let j = to_usize(v, "a direct cone index")?;
+            if j >= n {
+                return Err(err(format!(
+                    "direct cone index {j} is out of range for {n} variables"
+                )));
+            }
+            if used[j] {
+                return Err(err(format!("direct cone index {j} appears more than once")));
+            }
+            used[j] = true;
+            ix.push(j);
+        }
+        let a = &alphas[next_alpha..next_alpha + na];
+        next_index += ni;
+        next_alpha += na;
+
+        let cone = match types[i] {
+            CONE_NONNEG => SupportedXConeT::NonnegativeXConeT(ix),
+            CONE_SOC => SupportedXConeT::SecondOrderXConeT(ix),
+            CONE_PSD => {
+                if ni != dim * (dim + 1) / 2 {
+                    return Err(err(
+                        "a direct positive semidefinite cone of side k takes k (k + 1) / 2 indices",
+                    ));
+                }
+                SupportedXConeT::PSDTriangleXConeT(ix, dim)
+            }
+            CONE_EXP => {
+                if ni != 3 {
+                    return Err(err("a direct exponential cone takes exactly 3 indices"));
+                }
+                SupportedXConeT::ExponentialXConeT(ix)
+            }
+            CONE_POWER => {
+                if ni != 3 || na != 1 {
+                    return Err(err(
+                        "a direct power cone takes exactly 3 indices and one exponent",
+                    ));
+                }
+                SupportedXConeT::PowerXConeT(ix, a[0])
+            }
+            CONE_GEN_POWER => {
+                if ni != na + dim {
+                    return Err(err(
+                        "a direct generalized power cone takes one index per exponent plus its second dimension",
+                    ));
+                }
+                SupportedXConeT::GenPowerXConeT(ix, a.to_vec(), dim)
+            }
+            other => return Err(err(format!("unknown direct cone type code {other}"))),
+        };
+        cones.push(cone);
+    }
+    if next_index != indices.len() {
+        return Err(err("direct cone index vector is longer than the cones require"));
+    }
+    if next_alpha != alphas.len() {
+        return Err(err("direct cone exponent vector is longer than the cones require"));
     }
     Ok(cones)
 }
@@ -359,7 +498,8 @@ struct MoreauSolver {
 #[savvy]
 impl MoreauSolver {
     // Create a solver from the sparsity structure of P and A (CSR, 0-based),
-    // the slack cones and the settings. Matrix values come later, in `setup`.
+    // the slack cones, the direct cones and the settings. Matrix values come
+    // later, in `setup`.
     fn new(
         n: i32,
         m: i32,
@@ -371,6 +511,12 @@ impl MoreauSolver {
         cone_dims: IntegerSexp,
         cone_nalpha: IntegerSexp,
         cone_alphas: RealSexp,
+        dir_types: IntegerSexp,
+        dir_nidx: IntegerSexp,
+        dir_dims: IntegerSexp,
+        dir_nalpha: IntegerSexp,
+        dir_indices: IntegerSexp,
+        dir_alphas: RealSexp,
         settings: ListSexp,
         ipm_settings: ListSexp,
         num_threads: i32,
@@ -389,8 +535,24 @@ impl MoreauSolver {
         let A_ro = to_usize_vec(&A_row_offsets, "a row offset of A")?;
         let A_ci = to_usize_vec(&A_col_indices, "a column index of A")?;
 
-        let cones = parse_cones(&cone_types, &cone_dims, &cone_nalpha, &cone_alphas)?;
-        let dir_cones: Vec<SupportedXConeT> = Vec::new();
+        check_csr(&P_ro, &P_ci, n, n, "P")?;
+        check_csr(&A_ro, &A_ci, m, n, "A")?;
+
+        let (cones, cone_rows) = parse_cones(&cone_types, &cone_dims, &cone_nalpha, &cone_alphas)?;
+        if cone_rows != m {
+            return Err(err(format!(
+                "the cones take {cone_rows} rows, but there are {m} constraint rows"
+            )));
+        }
+        let dir_cones = parse_dir_cones(
+            n,
+            &dir_types,
+            &dir_nidx,
+            &dir_dims,
+            &dir_nalpha,
+            &dir_indices,
+            &dir_alphas,
+        )?;
         let settings = build_settings(&settings, &ipm_settings)?;
 
         let b_pattern: Option<Vec<bool>> = b_sparsity_pattern.map(|p| p.to_vec());

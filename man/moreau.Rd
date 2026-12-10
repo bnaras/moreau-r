@@ -34,6 +34,9 @@ must add up to \code{m}.}
 \item{\code{x}}{the primal solution.}
 \item{\code{z}}{the dual solution.}
 \item{\code{s}}{the slack.}
+\item{\code{z_x}}{the duals of the direct cones, one entry per index, cone
+after cone in the order of \code{dir_cones}; \code{NULL} for a problem
+without direct cones.}
 \item{\code{status}}{the solver status, a string such as \code{"Solved"},
 \code{"PrimalInfeasible"} or \code{"MaxIterations"}.}
 \item{\code{obj_val}, \code{obj_val_dual}}{the primal and dual objective values.}
@@ -49,7 +52,11 @@ Solves
 }
 \details{
 \deqn{\min_x \; \tfrac{1}{2} x^\top P x + q^\top x \quad
-  \text{subject to} \quad A x + s = b, \; s \in \mathcal{K}.}
+  \text{subject to} \quad A x + s = b, \; s \in \mathcal{K}_2, \;
+  x \in \mathcal{K}_1.}
+
+The cones \eqn{\mathcal{K}_2} of the slack \code{s} and the optional direct
+cones \eqn{\mathcal{K}_1} on entries of \code{x} come from \code{\link[=moreau_cones]{moreau_cones()}}.
 
 \code{moreau()} solves the problem in one call. \code{moreau_solver()} creates a
 solver object that keeps its factorization structure, and

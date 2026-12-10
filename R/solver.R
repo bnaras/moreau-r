@@ -14,7 +14,11 @@ P_SYMMETRY_TOL <- 1e-10
 #' Solves
 #'
 #' \deqn{\min_x \; \tfrac{1}{2} x^\top P x + q^\top x \quad
-#'   \text{subject to} \quad A x + s = b, \; s \in \mathcal{K}.}
+#'   \text{subject to} \quad A x + s = b, \; s \in \mathcal{K}_2, \;
+#'   x \in \mathcal{K}_1.}
+#'
+#' The cones \eqn{\mathcal{K}_2} of the slack `s` and the optional direct
+#' cones \eqn{\mathcal{K}_1} on entries of `x` come from [moreau_cones()].
 #'
 #' `moreau()` solves the problem in one call. `moreau_solver()` creates a
 #' solver object that keeps its factorization structure, and
@@ -37,6 +41,9 @@ P_SYMMETRY_TOL <- 1e-10
 #'     \item{`x`}{the primal solution.}
 #'     \item{`z`}{the dual solution.}
 #'     \item{`s`}{the slack.}
+#'     \item{`z_x`}{the duals of the direct cones, one entry per index, cone
+#'       after cone in the order of `dir_cones`; `NULL` for a problem
+#'       without direct cones.}
 #'     \item{`status`}{the solver status, a string such as `"Solved"`,
 #'       `"PrimalInfeasible"` or `"MaxIterations"`.}
 #'     \item{`obj_val`, `obj_val_dual`}{the primal and dual objective values.}
@@ -91,6 +98,14 @@ moreau_solver <- function(P = NULL, q, A, b, cones, control = moreau_control()) 
   if (cone_rows != m) {
     cli::cli_abort("The cones take {cone_rows} row{?s}, but {.arg b} has length {m}.")
   }
+  for (i in seq_along(cones$dir_cones)) {
+    largest <- max(cones$dir_cones[[i]]$indices)
+    if (largest > n) {
+      cli::cli_abort(
+        "Direct cone {i} uses entry {largest} of {.arg x}, but {.arg q} has length {n}."
+      )
+    }
+  }
 
   A_csr <- as_csr(A, "A")
   if (is.null(P)) {
@@ -107,6 +122,7 @@ moreau_solver <- function(P = NULL, q, A, b, cones, control = moreau_control()) 
   }
 
   enc <- cones_encode(cones)
+  dir <- cones_encode_direct(cones)
   settings <- control_encode(control)
   ptr <- MoreauSolver$new(
     n = n, m = m,
@@ -114,11 +130,16 @@ moreau_solver <- function(P = NULL, q, A, b, cones, control = moreau_control()) 
     A_row_offsets = A_csr$p, A_col_indices = A_csr$j,
     cone_types = enc$types, cone_dims = enc$dims,
     cone_nalpha = enc$nalpha, cone_alphas = enc$alphas,
+    dir_types = dir$types, dir_nidx = dir$nidx, dir_dims = dir$dims,
+    dir_nalpha = dir$nalpha, dir_indices = dir$indices, dir_alphas = dir$alphas,
     settings = settings$settings, ipm_settings = settings$ipm,
     ## One problem is solved on one worker thread.
     num_threads = 1L,
     enable_grad = control$enable_grad,
-    b_sparsity_pattern = b != 0
+    ## The zero pattern of b lets the solver split sparse semidefinite cones.
+    ## As in Moreau's Python package, it is not passed along with direct
+    ## cones.
+    b_sparsity_pattern = if (length(cones$dir_cones) == 0L) b != 0
   )
   ptr$setup(P_csr$x, A_csr$x, 1L)
 

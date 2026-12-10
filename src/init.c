@@ -44,8 +44,8 @@ SEXP savvy_moreau_rust_default_settings__impl(void) {
     return handle_result(res);
 }
 
-SEXP savvy_MoreauSolver_new__impl(SEXP c_arg__n, SEXP c_arg__m, SEXP c_arg__P_row_offsets, SEXP c_arg__P_col_indices, SEXP c_arg__A_row_offsets, SEXP c_arg__A_col_indices, SEXP c_arg__cone_types, SEXP c_arg__cone_dims, SEXP c_arg__cone_nalpha, SEXP c_arg__cone_alphas, SEXP c_arg__settings, SEXP c_arg__ipm_settings, SEXP c_arg__num_threads, SEXP c_arg__enable_grad, SEXP c_arg__b_sparsity_pattern) {
-    SEXP res = savvy_MoreauSolver_new__ffi(c_arg__n, c_arg__m, c_arg__P_row_offsets, c_arg__P_col_indices, c_arg__A_row_offsets, c_arg__A_col_indices, c_arg__cone_types, c_arg__cone_dims, c_arg__cone_nalpha, c_arg__cone_alphas, c_arg__settings, c_arg__ipm_settings, c_arg__num_threads, c_arg__enable_grad, c_arg__b_sparsity_pattern);
+SEXP savvy_MoreauSolver_new__impl(SEXP c_arg__n, SEXP c_arg__m, SEXP c_arg__P_row_offsets, SEXP c_arg__P_col_indices, SEXP c_arg__A_row_offsets, SEXP c_arg__A_col_indices, SEXP c_arg__cone_types, SEXP c_arg__cone_dims, SEXP c_arg__cone_nalpha, SEXP c_arg__cone_alphas, SEXP c_arg__dir_types, SEXP c_arg__dir_nidx, SEXP c_arg__dir_dims, SEXP c_arg__dir_nalpha, SEXP c_arg__dir_indices, SEXP c_arg__dir_alphas, SEXP c_arg__settings, SEXP c_arg__ipm_settings, SEXP c_arg__num_threads, SEXP c_arg__enable_grad, SEXP c_arg__b_sparsity_pattern) {
+    SEXP res = savvy_MoreauSolver_new__ffi(c_arg__n, c_arg__m, c_arg__P_row_offsets, c_arg__P_col_indices, c_arg__A_row_offsets, c_arg__A_col_indices, c_arg__cone_types, c_arg__cone_dims, c_arg__cone_nalpha, c_arg__cone_alphas, c_arg__dir_types, c_arg__dir_nidx, c_arg__dir_dims, c_arg__dir_nalpha, c_arg__dir_indices, c_arg__dir_alphas, c_arg__settings, c_arg__ipm_settings, c_arg__num_threads, c_arg__enable_grad, c_arg__b_sparsity_pattern);
     return handle_result(res);
 }
 
@@ -67,7 +67,7 @@ SEXP savvy_MoreauSolver_solve__impl(SEXP self__, SEXP c_arg__q, SEXP c_arg__b) {
 
 static const R_CallMethodDef CallEntries[] = {
     {"savvy_moreau_rust_default_settings__impl", (DL_FUNC) &savvy_moreau_rust_default_settings__impl, 0},
-    {"savvy_MoreauSolver_new__impl", (DL_FUNC) &savvy_MoreauSolver_new__impl, 15},
+    {"savvy_MoreauSolver_new__impl", (DL_FUNC) &savvy_MoreauSolver_new__impl, 21},
     {"savvy_MoreauSolver_num_threads__impl", (DL_FUNC) &savvy_MoreauSolver_num_threads__impl, 1},
     {"savvy_MoreauSolver_setup__impl", (DL_FUNC) &savvy_MoreauSolver_setup__impl, 4},
     {"savvy_MoreauSolver_solve__impl", (DL_FUNC) &savvy_MoreauSolver_solve__impl, 3},

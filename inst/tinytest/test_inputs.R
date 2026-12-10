@@ -47,6 +47,8 @@ expect_identical(
   ## 1 + 2 + 7 + 6 + 6 + 3 + 4
   29L
 )
+## A k by k semidefinite cone takes k (k + 1) / 2 rows.
+expect_identical(moreau:::cones_num_rows(moreau_cones(psd = c(1, 2, 4, 5))), 1L + 3L + 10L + 15L)
 
 ## Settings are checked, and options the solver has elsewhere but this
 ## package does not provide say so.
