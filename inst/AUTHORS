@@ -1,6 +1,6 @@
 This package is built from code written by others. The authors of that code
-are listed below; its licenses are in the file LICENSE.note of the source
-package.
+are listed below. The copyright statements in its files are in the file
+COPYRIGHTS, and its licenses in the file LICENSE.note of the source package.
 
 The authors of Moreau (https://github.com/moreau-project/moreau), version
 0.5.0. This package contains its interior point solver, which is the Rust

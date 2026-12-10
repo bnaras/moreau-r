@@ -1,5 +1,6 @@
 ## Writes inst/AUTHORS and LICENSE.note from the Cargo.toml files of the
-## vendored Rust crates.
+## vendored Rust crates, and inst/COPYRIGHTS from the copyright statements in
+## the files of those crates and of src/active_set.
 ##
 ## Adapted from the script by Hiroaki Yutani in the string2path package, as
 ## used in the clarabel package.
@@ -79,8 +80,8 @@ dir.create("inst", showWarnings = FALSE)
 con <- file("inst/AUTHORS", open = "w", encoding = "UTF-8")
 writeLines(enc2utf8(c(
   "This package is built from code written by others. The authors of that code",
-  "are listed below; its licenses are in the file LICENSE.note of the source",
-  "package.",
+  "are listed below. The copyright statements in its files are in the file",
+  "COPYRIGHTS, and its licenses in the file LICENSE.note of the source package.",
   "",
   "The authors of Moreau (https://github.com/moreau-project/moreau), version",
   "0.5.0. This package contains its interior point solver, which is the Rust",
@@ -150,4 +151,76 @@ writeLines(enc2utf8(c(
 )), con = con, useBytes = TRUE)
 close(con)
 
-cat("Wrote inst/AUTHORS and LICENSE.note for", length(dirs), "crates.\n")
+## Update inst/COPYRIGHTS
+
+## The copyright statements in the files below `dir`: every line that has the
+## word "Copyright" followed by a year, or by the (c) sign and a name. A
+## statement that breaks off after the years continues on the next line.
+copyright_statements <- function(dir) {
+  files <- list.files(dir, recursive = TRUE, full.names = TRUE, all.files = TRUE)
+  out <- character()
+  for (f in files) {
+    x <- tryCatch(readLines(f, warn = FALSE, skipNul = TRUE), error = \(e) character())
+    at <- which(grepl("Copyright", x, fixed = TRUE, useBytes = TRUE))
+    if (length(at) == 0L) next
+    x <- iconv(x, "UTF-8", "UTF-8", sub = "")
+    found <- sub("^.*?(Copyright)", "\\1", x[at], perl = TRUE)
+    years_only <- grepl("^Copyright\\s*(\\([cC]\\)|©)?[\\s,0-9–-]+$", found, perl = TRUE)
+    following <- trimws(sub("^[\\s*/#!-]+", "", c(x, "")[at + 1L], perl = TRUE))
+    join <- years_only & nzchar(following)
+    found[join] <- paste(found[join], following[join])
+    out <- c(out, found)
+  }
+  keep <- grepl("^Copyright[:,]?\\s*(\\([cC]\\)|©)?[,:]?\\s*[0-9]{4}", out, perl = TRUE) |
+    grepl("^Copyright\\s*(\\([cC]\\)|©)\\s*[A-Z]", out, perl = TRUE)
+  out <- out[keep]
+  ## Not the placeholders of license templates.
+  out <- out[!grepl("yyyy|<year>|\\[year\\]|name of (copyright owner|author)|<name>|\\{name\\}",
+                    out, ignore.case = TRUE)]
+  out <- gsub("\\s*<[^>]*@[^>]*>", "", out)  # email addresses
+  out <- gsub("\\s+", " ", out)
+  ## What follows the statement on its line.
+  out <- sub("(, licensed under|, which was provided under|, and provided under|\\. See the COPYRIGHT).*$",
+             "", out)
+  out <- sub("\\s+or$", "", out)
+  out <- sub("\\s*(\\*/|-->)\\s*$", "", out)
+  out <- sub("[\\s.,;:\"'`*/\\\\]+$", "", out, perl = TRUE)
+  sort(unique(trimws(out)), method = "radix")
+}
+
+statements <- lapply(file.path(VENDOR_PATH, dirs), copyright_statements)
+active_set_statements <- copyright_statements("src/active_set")
+if (length(active_set_statements) == 0L) {
+  stop("No copyright statement found in src/active_set.")
+}
+
+con <- file("inst/COPYRIGHTS", open = "w", encoding = "UTF-8")
+writeLines(enc2utf8(c(
+  "This package is built from code written by others. The copyright statements",
+  "found in the files of that code are listed below, as they are written there",
+  "and without email addresses. The authors are in the file AUTHORS, and the",
+  "licenses in the file LICENSE.note of the source package.",
+  "",
+  "The Moreau active-set solver (src/active_set):",
+  paste0("  ", active_set_statements),
+  "",
+  "The dependency Rust crates (src/rust/vendor.tar.xz). A crate whose files have",
+  "no copyright statement is listed with the authors that its Cargo.toml states:",
+  "",
+  paste0(
+    names, " (version ", versions, "):\n",
+    mapply(\(s, a) {
+      if (length(s) > 0L) {
+        paste0("  ", s, collapse = "\n")
+      } else if (startsWith(a[[1L]], "(no authors")) {
+        paste0("  (no copyright statement in its files; ", sub("^\\(", "", a[[1L]]))
+      } else {
+        paste0("  (no copyright statement in its files; authors: ", paste(a, collapse = ", "), ")")
+      }
+    }, statements, authors),
+    "\n"
+  )
+)), con = con, useBytes = TRUE)
+close(con)
+
+cat("Wrote inst/AUTHORS, inst/COPYRIGHTS and LICENSE.note for", length(dirs), "crates.\n")

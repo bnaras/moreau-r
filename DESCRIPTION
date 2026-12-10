@@ -31,6 +31,7 @@ Description: An interface to the 'Moreau' solver for convex conic
     interior point method is written in 'Rust' and the active-set method
     in 'C++'.
 License: Apache License (== 2.0)
+Copyright: file inst/COPYRIGHTS
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 URL: https://github.com/moreau-project/moreau
