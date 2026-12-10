@@ -17,7 +17,11 @@
 #'   solution with respect to the problem data.
 #' @param max_iter maximum number of iterations.
 #' @param time_limit maximum solve time in seconds.
-#' @param verbose whether the solver prints its progress.
+#' @param verbose whether the solver prints its progress. The active-set
+#'   method prints to the R console. The interior point method writes from
+#'   compiled code to the standard output of the R process: its text shows
+#'   in a terminal, but a graphical front end may not show it, and
+#'   `capture.output()` and `sink()` do not see it.
 #' @param yolo whether to run exactly `yolo_num_iters` iterations with no
 #'   convergence test. Cannot be combined with `enable_grad`, and turns
 #'   `verbose` off. The active-set method has no such mode and ignores it.

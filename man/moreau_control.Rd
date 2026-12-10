@@ -42,7 +42,11 @@ solution with respect to the problem data.}
 
 \item{time_limit}{maximum solve time in seconds.}
 
-\item{verbose}{whether the solver prints its progress.}
+\item{verbose}{whether the solver prints its progress. The active-set
+method prints to the R console. The interior point method writes from
+compiled code to the standard output of the R process: its text shows
+in a terminal, but a graphical front end may not show it, and
+\code{capture.output()} and \code{sink()} do not see it.}
 
 \item{yolo}{whether to run exactly \code{yolo_num_iters} iterations with no
 convergence test. Cannot be combined with \code{enable_grad}, and turns
