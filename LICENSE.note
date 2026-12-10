@@ -1,0 +1,939 @@
+This package is built from the Rust source code of the crates that
+`cargo vendor` collects for it (src/rust/vendor.tar.xz), and from the C++
+source code of the Moreau active-set solver (src/active_set). The authorships
+and the licenses are listed below. The license of each crate is the one that
+its Cargo.toml states:
+
+   61  MIT OR Apache-2.0
+   40  MIT
+    6  MIT/Apache-2.0
+    5  Apache-2.0 OR MIT
+    4  Apache-2.0/MIT
+    3  Unlicense OR MIT
+    2  BSD-2-Clause OR Apache-2.0 OR MIT
+    2  Unlicense/MIT
+    2  Zlib OR Apache-2.0 OR MIT
+    1  (MIT OR Apache-2.0) AND Unicode-3.0
+    1  Apache-2.0
+    1  Apache-2.0 / MIT
+    1  Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+    1  BSD-3-Clause
+
+===============================
+
+Name:    Moreau active-set solver
+Files:   src/active_set/*
+Authors: The Moreau Project, Daniel Arnström (author of DAQP)
+License: Apache-2.0; derived from DAQP, which is under the MIT license
+         (text in src/active_set/NOTICE)
+
+------------------------------
+
+Name:    amd
+Files:   vendor/amd-0.2.2/*
+Authors: (no authors stated in the crate's Cargo.toml; see https://github.com/rwl/amd_order/)
+License: BSD-3-Clause
+
+------------------------------
+
+Name:    autocfg
+Files:   vendor/autocfg-1.5.0/*
+Authors: Josh Stone
+License: Apache-2.0 OR MIT
+
+------------------------------
+
+Name:    bitflags
+Files:   vendor/bitflags-2.10.0/*
+Authors: The Rust Project Developers
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    blas
+Files:   vendor/blas-0.22.0/*
+Authors: Andrew Straw, Corey Richardson, Ivan Ukhov, Mason Smith, Toshiki Teramura
+License: Apache-2.0/MIT
+
+------------------------------
+
+Name:    blas-src
+Files:   vendor/blas-src-0.11.1/*
+Authors: Augusto Borges, Balasubramanian Narasimhan, Ivan Ukhov, Jed Brown, Michael Zietz, Stefan Kroboth, Toshiki Teramura, bluss
+License: Apache-2.0 OR MIT
+
+------------------------------
+
+Name:    blas-sys
+Files:   vendor/blas-sys-0.7.1/*
+Authors: Andrew Straw, Corey Richardson, Ivan Ukhov, bluss
+License: Apache-2.0/MIT
+
+------------------------------
+
+Name:    block-buffer
+Files:   vendor/block-buffer-0.10.4/*
+Authors: RustCrypto Developers
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    bumpalo
+Files:   vendor/bumpalo-3.19.0/*
+Authors: Nick Fitzgerald
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    bytemuck
+Files:   vendor/bytemuck-1.24.0/*
+Authors: Lokathor
+License: Zlib OR Apache-2.0 OR MIT
+
+------------------------------
+
+Name:    bytemuck_derive
+Files:   vendor/bytemuck_derive-1.10.2/*
+Authors: Lokathor
+License: Zlib OR Apache-2.0 OR MIT
+
+------------------------------
+
+Name:    byteorder
+Files:   vendor/byteorder-1.5.0/*
+Authors: Andrew Gallant
+License: Unlicense OR MIT
+
+------------------------------
+
+Name:    cc
+Files:   vendor/cc-1.2.48/*
+Authors: Alex Crichton
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    cfg-if
+Files:   vendor/cfg-if-1.0.4/*
+Authors: Alex Crichton
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    cpufeatures
+Files:   vendor/cpufeatures-0.2.17/*
+Authors: RustCrypto Developers
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    crossbeam-deque
+Files:   vendor/crossbeam-deque-0.8.6/*
+Authors: (no authors stated in the crate's Cargo.toml; see https://github.com/crossbeam-rs/crossbeam)
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    crossbeam-epoch
+Files:   vendor/crossbeam-epoch-0.9.21/*
+Authors: (no authors stated in the crate's Cargo.toml; see https://github.com/crossbeam-rs/crossbeam)
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    crossbeam-utils
+Files:   vendor/crossbeam-utils-0.8.21/*
+Authors: (no authors stated in the crate's Cargo.toml; see https://github.com/crossbeam-rs/crossbeam)
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    crunchy
+Files:   vendor/crunchy-0.2.4/*
+Authors: Eira Fransham
+License: MIT
+
+------------------------------
+
+Name:    crypto-common
+Files:   vendor/crypto-common-0.1.7/*
+Authors: RustCrypto Developers
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    darling
+Files:   vendor/darling-0.14.4/*
+Authors: Ted Driggs
+License: MIT
+
+------------------------------
+
+Name:    darling_core
+Files:   vendor/darling_core-0.14.4/*
+Authors: Ted Driggs
+License: MIT
+
+------------------------------
+
+Name:    darling_macro
+Files:   vendor/darling_macro-0.14.4/*
+Authors: Ted Driggs
+License: MIT
+
+------------------------------
+
+Name:    derive_builder
+Files:   vendor/derive_builder-0.11.2/*
+Authors: Colin Kiegel, Pascal Hertleif, Jan-Erik Rediger, Ted Driggs
+License: MIT/Apache-2.0
+
+------------------------------
+
+Name:    derive_builder_core
+Files:   vendor/derive_builder_core-0.11.2/*
+Authors: Colin Kiegel, Pascal Hertleif, Jan-Erik Rediger, Ted Driggs
+License: MIT/Apache-2.0
+
+------------------------------
+
+Name:    derive_builder_macro
+Files:   vendor/derive_builder_macro-0.11.2/*
+Authors: Colin Kiegel, Pascal Hertleif, Jan-Erik Rediger, Ted Driggs
+License: MIT/Apache-2.0
+
+------------------------------
+
+Name:    digest
+Files:   vendor/digest-0.10.7/*
+Authors: RustCrypto Developers
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    dyn-stack
+Files:   vendor/dyn-stack-0.13.2/*
+Authors: sarah
+License: MIT
+
+------------------------------
+
+Name:    dyn-stack-macros
+Files:   vendor/dyn-stack-macros-0.1.3/*
+Authors: sarah quiñones
+License: MIT
+
+------------------------------
+
+Name:    either
+Files:   vendor/either-1.15.0/*
+Authors: bluss
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    enum-as-inner
+Files:   vendor/enum-as-inner-0.6.1/*
+Authors: Benjamin Fry
+License: MIT/Apache-2.0
+
+------------------------------
+
+Name:    enum_dispatch
+Files:   vendor/enum_dispatch-0.3.13/*
+Authors: Anton Lazarev
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    equator
+Files:   vendor/equator-0.2.2/*
+Authors: sarah
+License: MIT
+
+------------------------------
+
+Name:    equator
+Files:   vendor/equator-0.4.2/*
+Authors: sarah
+License: MIT
+
+------------------------------
+
+Name:    equator-macro
+Files:   vendor/equator-macro-0.2.1/*
+Authors: sarah
+License: MIT
+
+------------------------------
+
+Name:    equator-macro
+Files:   vendor/equator-macro-0.4.2/*
+Authors: sarah
+License: MIT
+
+------------------------------
+
+Name:    equivalent
+Files:   vendor/equivalent-1.0.2/*
+Authors: (no authors stated in the crate's Cargo.toml; see https://github.com/indexmap-rs/equivalent)
+License: Apache-2.0 OR MIT
+
+------------------------------
+
+Name:    faer
+Files:   vendor/faer-0.21.9/*
+Authors: sarah quiñones
+License: MIT
+
+------------------------------
+
+Name:    faer-macros
+Files:   vendor/faer-macros-0.21.0/*
+Authors: sarah quiñones
+License: MIT
+
+------------------------------
+
+Name:    faer-traits
+Files:   vendor/faer-traits-0.21.5/*
+Authors: sarah quiñones
+License: MIT
+
+------------------------------
+
+Name:    find-msvc-tools
+Files:   vendor/find-msvc-tools-0.1.5/*
+Authors: (no authors stated in the crate's Cargo.toml; see https://github.com/rust-lang/cc-rs)
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    fnv
+Files:   vendor/fnv-1.0.7/*
+Authors: Alex Crichton
+License: Apache-2.0 / MIT
+
+------------------------------
+
+Name:    gemm
+Files:   vendor/gemm-0.18.2/*
+Authors: sarah
+License: MIT
+
+------------------------------
+
+Name:    gemm-c32
+Files:   vendor/gemm-c32-0.18.2/*
+Authors: sarah
+License: MIT
+
+------------------------------
+
+Name:    gemm-c64
+Files:   vendor/gemm-c64-0.18.2/*
+Authors: sarah
+License: MIT
+
+------------------------------
+
+Name:    gemm-common
+Files:   vendor/gemm-common-0.18.2/*
+Authors: sarah
+License: MIT
+
+------------------------------
+
+Name:    gemm-f16
+Files:   vendor/gemm-f16-0.18.2/*
+Authors: sarah
+License: MIT
+
+------------------------------
+
+Name:    gemm-f32
+Files:   vendor/gemm-f32-0.18.2/*
+Authors: sarah
+License: MIT
+
+------------------------------
+
+Name:    gemm-f64
+Files:   vendor/gemm-f64-0.18.2/*
+Authors: sarah
+License: MIT
+
+------------------------------
+
+Name:    generativity
+Files:   vendor/generativity-1.1.0/*
+Authors: (no authors stated in the crate's Cargo.toml; see https://github.com/CAD97/generativity)
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    generic-array
+Files:   vendor/generic-array-0.14.7/*
+Authors: Bartłomiej Kamiński, Aaron Trent
+License: MIT
+
+------------------------------
+
+Name:    getrandom
+Files:   vendor/getrandom-0.2.16/*
+Authors: The Rand Project Developers
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    half
+Files:   vendor/half-2.7.1/*
+Authors: Kathryn Long
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    hashbrown
+Files:   vendor/hashbrown-0.16.1/*
+Authors: Amanieu d'Antras
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    heck
+Files:   vendor/heck-0.5.0/*
+Authors: (no authors stated in the crate's Cargo.toml; see https://github.com/withoutboats/heck)
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    ident_case
+Files:   vendor/ident_case-1.0.1/*
+Authors: Ted Driggs
+License: MIT/Apache-2.0
+
+------------------------------
+
+Name:    indexmap
+Files:   vendor/indexmap-2.12.1/*
+Authors: (no authors stated in the crate's Cargo.toml; see https://github.com/indexmap-rs/indexmap)
+License: Apache-2.0 OR MIT
+
+------------------------------
+
+Name:    itertools
+Files:   vendor/itertools-0.11.0/*
+Authors: bluss
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    js-sys
+Files:   vendor/js-sys-0.3.83/*
+Authors: The wasm-bindgen Developers
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    lapack
+Files:   vendor/lapack-0.19.0/*
+Authors: Andrew Straw, Crozet Sébastien, David Greenberg, Ivan Ukhov, Pavel Potocek, Selvavignesh Vedamanickam, Toshiki Teramura
+License: Apache-2.0/MIT
+
+------------------------------
+
+Name:    lapack-src
+Files:   vendor/lapack-src-0.11.0/*
+Authors: Balasubramanian Narasimhan, Ivan Ukhov, Michael Zietz, Mitsutoshi Aoe, Stefan Kroboth, Toshiki Teramura
+License: Apache-2.0 OR MIT
+
+------------------------------
+
+Name:    lapack-sys
+Files:   vendor/lapack-sys-0.14.0/*
+Authors: Andrew Straw, Corey Richardson, Ivan Ukhov, Toshiki Teramura
+License: Apache-2.0/MIT
+
+------------------------------
+
+Name:    lazy_static
+Files:   vendor/lazy_static-1.5.0/*
+Authors: Marvin Löbel
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    libc
+Files:   vendor/libc-0.2.177/*
+Authors: The Rust Project Developers
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    libm
+Files:   vendor/libm-0.2.15/*
+Authors: Jorge Aparicio
+License: MIT
+
+------------------------------
+
+Name:    memchr
+Files:   vendor/memchr-2.7.6/*
+Authors: Andrew Gallant, bluss
+License: Unlicense OR MIT
+
+------------------------------
+
+Name:    moreau-cpu
+Files:   vendor/moreau-cpu-0.5.0/*
+Authors: (no authors stated in the crate's Cargo.toml; see https://github.com/moreau-project/moreau)
+License: Apache-2.0
+
+------------------------------
+
+Name:    nano-gemm
+Files:   vendor/nano-gemm-0.1.3/*
+Authors: (no authors stated in the crate's Cargo.toml; see https://github.com/sarah-ek/nano-gemm/)
+License: MIT
+
+------------------------------
+
+Name:    nano-gemm-c32
+Files:   vendor/nano-gemm-c32-0.1.0/*
+Authors: sarah
+License: MIT
+
+------------------------------
+
+Name:    nano-gemm-c64
+Files:   vendor/nano-gemm-c64-0.1.0/*
+Authors: sarah
+License: MIT
+
+------------------------------
+
+Name:    nano-gemm-codegen
+Files:   vendor/nano-gemm-codegen-0.1.0/*
+Authors: sarah
+License: MIT
+
+------------------------------
+
+Name:    nano-gemm-core
+Files:   vendor/nano-gemm-core-0.1.0/*
+Authors: sarah
+License: MIT
+
+------------------------------
+
+Name:    nano-gemm-f32
+Files:   vendor/nano-gemm-f32-0.1.0/*
+Authors: sarah
+License: MIT
+
+------------------------------
+
+Name:    nano-gemm-f64
+Files:   vendor/nano-gemm-f64-0.1.0/*
+Authors: sarah
+License: MIT
+
+------------------------------
+
+Name:    npyz
+Files:   vendor/npyz-0.8.4/*
+Authors: Michael Lamparski, Pavel Potocek
+License: MIT
+
+------------------------------
+
+Name:    num-bigint
+Files:   vendor/num-bigint-0.4.6/*
+Authors: The Rust Project Developers
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    num-complex
+Files:   vendor/num-complex-0.4.6/*
+Authors: The Rust Project Developers
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    num-integer
+Files:   vendor/num-integer-0.1.46/*
+Authors: The Rust Project Developers
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    num-traits
+Files:   vendor/num-traits-0.2.19/*
+Authors: The Rust Project Developers
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    once_cell
+Files:   vendor/once_cell-1.19.0/*
+Authors: Aleksey Kladov
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    paste
+Files:   vendor/paste-1.0.15/*
+Authors: David Tolnay
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    pest
+Files:   vendor/pest-2.8.4/*
+Authors: Dragoș Tiselice
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    pest_derive
+Files:   vendor/pest_derive-2.8.4/*
+Authors: Dragoș Tiselice
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    pest_generator
+Files:   vendor/pest_generator-2.8.4/*
+Authors: Dragoș Tiselice
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    pest_meta
+Files:   vendor/pest_meta-2.8.4/*
+Authors: Dragoș Tiselice
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    ppv-lite86
+Files:   vendor/ppv-lite86-0.2.21/*
+Authors: The CryptoCorrosion Contributors
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    proc-macro2
+Files:   vendor/proc-macro2-1.0.103/*
+Authors: David Tolnay, Alex Crichton
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    pulp
+Files:   vendor/pulp-0.21.5/*
+Authors: sarah
+License: MIT
+
+------------------------------
+
+Name:    py_literal
+Files:   vendor/py_literal-0.4.0/*
+Authors: Jim Turner
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    quote
+Files:   vendor/quote-1.0.42/*
+Authors: David Tolnay
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    r-src
+Files:   vendor/r-src-0.2.2/*
+Authors: Balasubramanian Narasimhan
+License: MIT
+
+------------------------------
+
+Name:    rand
+Files:   vendor/rand-0.8.5/*
+Authors: The Rand Project Developers, The Rust Project Developers
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    rand_chacha
+Files:   vendor/rand_chacha-0.3.1/*
+Authors: The Rand Project Developers, The Rust Project Developers, The CryptoCorrosion Contributors
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    rand_core
+Files:   vendor/rand_core-0.6.4/*
+Authors: The Rand Project Developers, The Rust Project Developers
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    rand_distr
+Files:   vendor/rand_distr-0.4.3/*
+Authors: The Rand Project Developers
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    raw-cpuid
+Files:   vendor/raw-cpuid-11.6.0/*
+Authors: Gerd Zellweger
+License: MIT
+
+------------------------------
+
+Name:    rayon
+Files:   vendor/rayon-1.11.0/*
+Authors: (no authors stated in the crate's Cargo.toml; see https://github.com/rayon-rs/rayon)
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    rayon-core
+Files:   vendor/rayon-core-1.13.0/*
+Authors: (no authors stated in the crate's Cargo.toml; see https://github.com/rayon-rs/rayon)
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    reborrow
+Files:   vendor/reborrow-0.5.5/*
+Authors: sarah
+License: MIT
+
+------------------------------
+
+Name:    rustversion
+Files:   vendor/rustversion-1.0.22/*
+Authors: David Tolnay
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    same-file
+Files:   vendor/same-file-1.0.6/*
+Authors: Andrew Gallant
+License: Unlicense/MIT
+
+------------------------------
+
+Name:    savvy
+Files:   vendor/savvy-0.11.0/*
+Authors: Hiroaki Yutani
+License: MIT
+
+------------------------------
+
+Name:    savvy-bindgen
+Files:   vendor/savvy-bindgen-0.11.0/*
+Authors: Hiroaki Yutani
+License: MIT
+
+------------------------------
+
+Name:    savvy-ffi
+Files:   vendor/savvy-ffi-0.11.0/*
+Authors: Hiroaki Yutani
+License: MIT
+
+------------------------------
+
+Name:    savvy-macro
+Files:   vendor/savvy-macro-0.11.0/*
+Authors: Hiroaki Yutani
+License: MIT
+
+------------------------------
+
+Name:    seq-macro
+Files:   vendor/seq-macro-0.3.6/*
+Authors: David Tolnay
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    sha2
+Files:   vendor/sha2-0.10.9/*
+Authors: RustCrypto Developers
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    shlex
+Files:   vendor/shlex-1.3.0/*
+Authors: comex, Fenhl, Adrian Taylor, Alex Touchet, Daniel Parks, Garrett Berg
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    strsim
+Files:   vendor/strsim-0.10.0/*
+Authors: Danny Guo
+License: MIT
+
+------------------------------
+
+Name:    syn
+Files:   vendor/syn-1.0.109/*
+Authors: David Tolnay
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    syn
+Files:   vendor/syn-2.0.111/*
+Authors: David Tolnay
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    syn
+Files:   vendor/syn-3.0.10/*
+Authors: David Tolnay
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    sysctl
+Files:   vendor/sysctl-0.6.0/*
+Authors: Johannes Lundberg, Ivan Temchenko, Fabian Freyer
+License: MIT
+
+------------------------------
+
+Name:    thiserror
+Files:   vendor/thiserror-1.0.69/*
+Authors: David Tolnay
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    thiserror-impl
+Files:   vendor/thiserror-impl-1.0.69/*
+Authors: David Tolnay
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    typenum
+Files:   vendor/typenum-1.19.0/*
+Authors: Paho Lurie-Gregg, Andre Bogus
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    ucd-trie
+Files:   vendor/ucd-trie-0.1.7/*
+Authors: Andrew Gallant
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    unicode-ident
+Files:   vendor/unicode-ident-1.0.22/*
+Authors: David Tolnay
+License: (MIT OR Apache-2.0) AND Unicode-3.0
+
+------------------------------
+
+Name:    version_check
+Files:   vendor/version_check-0.9.5/*
+Authors: Sergio Benitez
+License: MIT/Apache-2.0
+
+------------------------------
+
+Name:    walkdir
+Files:   vendor/walkdir-2.5.0/*
+Authors: Andrew Gallant
+License: Unlicense/MIT
+
+------------------------------
+
+Name:    wasi
+Files:   vendor/wasi-0.11.1+wasi-snapshot-preview1/*
+Authors: The Cranelift Project Developers
+License: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+
+------------------------------
+
+Name:    wasm-bindgen
+Files:   vendor/wasm-bindgen-0.2.106/*
+Authors: The wasm-bindgen Developers
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    wasm-bindgen-macro
+Files:   vendor/wasm-bindgen-macro-0.2.106/*
+Authors: The wasm-bindgen Developers
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    wasm-bindgen-macro-support
+Files:   vendor/wasm-bindgen-macro-support-0.2.106/*
+Authors: The wasm-bindgen Developers
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    wasm-bindgen-shared
+Files:   vendor/wasm-bindgen-shared-0.2.106/*
+Authors: The wasm-bindgen Developers
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    web-time
+Files:   vendor/web-time-0.2.4/*
+Authors: (no authors stated in the crate's Cargo.toml; see https://github.com/daxpedda/web-time)
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    winapi-util
+Files:   vendor/winapi-util-0.1.11/*
+Authors: Andrew Gallant
+License: Unlicense OR MIT
+
+------------------------------
+
+Name:    windows-link
+Files:   vendor/windows-link-0.2.1/*
+Authors: (no authors stated in the crate's Cargo.toml; see https://github.com/microsoft/windows-rs)
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    windows-sys
+Files:   vendor/windows-sys-0.61.2/*
+Authors: (no authors stated in the crate's Cargo.toml; see https://github.com/microsoft/windows-rs)
+License: MIT OR Apache-2.0
+
+------------------------------
+
+Name:    zerocopy
+Files:   vendor/zerocopy-0.8.31/*
+Authors: Joshua Liebow-Feeser, Jack Wrenn
+License: BSD-2-Clause OR Apache-2.0 OR MIT
+
+------------------------------
+
+Name:    zerocopy-derive
+Files:   vendor/zerocopy-derive-0.8.31/*
+Authors: Joshua Liebow-Feeser, Jack Wrenn
+License: BSD-2-Clause OR Apache-2.0 OR MIT
+
