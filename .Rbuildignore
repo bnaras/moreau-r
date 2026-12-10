@@ -7,6 +7,5 @@
 ^src/Makevars\.win$
 ^\.git$
 ^\.gitignore$
-^README\.md$
 ^dev$
 ^update_authors\.R$
