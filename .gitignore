@@ -4,4 +4,4 @@
 *.Rcheck
 *.tar.gz
 src/rust/vendor/
-src/rust/vendor.tar.xz
+src/.cargo/

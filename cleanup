@@ -1,2 +1,4 @@
 rm -f src/Makevars
 find src/active_set -name '*.o' -exec rm -f {} +
+# Left behind only when a build stops half way.
+rm -Rf src/.cargo src/rust/vendor

@@ -30,6 +30,14 @@ OBJECTS = init.o active_set_print.o $(ACTIVE_SET_OBJECTS)
 CARGO_JOBS = @CARGO_JOBS@
 CARGO_BUILD_ARGS = -j $(CARGO_JOBS) --locked --lib --profile $(PROFILE) $(FEATURE_FLAGS) --manifest-path=./rust/Cargo.toml --target-dir $(TARGET_DIR)
 
+# The Rust crates are vendored: the build takes them from rust/vendor.tar.xz
+# and does not use the network. cargo gets a home directory inside the package
+# sources, holding the configuration that points it at the vendored crates, so
+# the build writes nothing in the user's ~/.cargo. Both are removed afterwards.
+VENDOR_SRC = ./rust/vendor.tar.xz
+VENDOR_DIR = ./rust/vendor
+CARGOTMP = $(CURDIR)/.cargo
+
 all: $(SHLIB) clean_intermediate
 
 $(SHLIB): $(STATLIB)
@@ -44,13 +52,18 @@ $(STATLIB):
 	  export RUSTFLAGS="$(RUSTFLAGS)" && \
 	  @BEFORE_CARGO_BUILD@ \
 	  if [ "$(TARGET)" != "wasm32-unknown-emscripten" ]; then \
-	    cargo build $(CARGO_BUILD_ARGS); \
+	    $(TAR) --extract --xz -f $(VENDOR_SRC) -C ./rust && \
+	    mkdir -p $(CARGOTMP) && \
+	    cp ./rust/cargo_vendor_config.toml $(CARGOTMP)/config.toml && \
+	    export CARGO_HOME="$(CARGOTMP)" && \
+	    cargo build $(CARGO_BUILD_ARGS) --offline; \
 	  else \
 	    export CARGO_PROFILE_DEV_PANIC="abort" && \
 	    export CARGO_PROFILE_RELEASE_PANIC="abort" && \
 	    export RUSTFLAGS="$(RUSTFLAGS) -Zdefault-visibility=hidden" && \
 	    cargo +nightly build $(CARGO_BUILD_ARGS) --target $(TARGET) -Zbuild-std=panic_abort,std; \
 	  fi
+	rm -Rf $(CARGOTMP) $(VENDOR_DIR)
 
 clean_intermediate: $(SHLIB)
 	rm -f $(STATLIB)

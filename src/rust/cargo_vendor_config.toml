@@ -1,0 +1,10 @@
+[source.crates-io]
+replace-with = "vendored-sources"
+
+[source."git+https://github.com/moreau-project/moreau?rev=6d0c4ff31e763ef29d26bf1dd9076b4d9378bafa"]
+git = "https://github.com/moreau-project/moreau"
+rev = "6d0c4ff31e763ef29d26bf1dd9076b4d9378bafa"
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "rust/vendor"

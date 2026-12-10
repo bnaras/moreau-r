@@ -6,23 +6,29 @@
 ##
 ## Usage, from the package root:
 ##
-##   Rscript update_authors.R [vendor directory]
+##   Rscript update_authors.R
 ##
-## The vendor directory is what `cargo vendor` writes; the default is
-## src/rust/vendor. Run this again whenever src/rust/Cargo.lock changes.
+## It reads the crates in src/rust/vendor.tar.xz, the archive that the package
+## ships and that src/rust/vendor.sh writes. Run it after every run of that
+## script.
 
 if (!requireNamespace("RcppTOML", quietly = TRUE)) {
   stop("This script needs the RcppTOML package.")
 }
-
-args <- commandArgs(trailingOnly = TRUE)
-VENDOR_PATH <- if (length(args) >= 1L) args[[1L]] else "src/rust/vendor"
-if (!dir.exists(VENDOR_PATH)) {
-  stop("No vendor directory at '", VENDOR_PATH, "'. Run `cargo vendor` in src/rust first.")
-}
 if (!file.exists("DESCRIPTION")) {
   stop("Run this script from the package root.")
 }
+
+VENDOR_ARCHIVE <- "src/rust/vendor.tar.xz"
+if (!file.exists(VENDOR_ARCHIVE)) {
+  stop("No ", VENDOR_ARCHIVE, ". Run `sh vendor.sh` in src/rust first.")
+}
+unpacked <- tempfile("vendor")
+dir.create(unpacked)
+if (utils::untar(VENDOR_ARCHIVE, exdir = unpacked) != 0L) {
+  stop("Could not unpack ", VENDOR_ARCHIVE, ".")
+}
+VENDOR_PATH <- file.path(unpacked, "vendor")
 
 ## One directory per crate. Sorted in the C locale, so that the output does not
 ## depend on the locale of the machine.

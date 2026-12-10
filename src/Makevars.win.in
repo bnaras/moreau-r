@@ -33,6 +33,14 @@ CARGO_JOBS = @CARGO_JOBS@
 # to overwrite it via configuration.
 CARGO_LINKER = x86_64-w64-mingw32.static.posix-gcc.exe
 
+# The Rust crates are vendored: the build takes them from rust/vendor.tar.xz
+# and does not use the network. cargo gets a home directory inside the package
+# sources, holding the configuration that points it at the vendored crates, so
+# the build writes nothing in the user's cargo home. Both are removed afterwards.
+VENDOR_SRC = ./rust/vendor.tar.xz
+VENDOR_DIR = ./rust/vendor
+CARGOTMP = $(CURDIR)/.cargo
+
 all: $(SHLIB) clean_intermediate
 
 $(SHLIB): $(STATLIB)
@@ -42,13 +50,17 @@ $(STATLIB):
 	# building proc-macro2, but Rtools doesn't contain libgcc_eh. This isn't used
 	# in actual, but we need this tweak to please the compiler.
 	mkdir -p $(LIBDIR)/libgcc_mock && touch $(LIBDIR)/libgcc_mock/libgcc_eh.a
+	$(TAR) --extract --xz -f $(VENDOR_SRC) -C ./rust
+	mkdir -p $(CARGOTMP) && cp ./rust/cargo_vendor_config.toml $(CARGOTMP)/config.toml
 
-	export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="$(CARGO_LINKER)" && \
+	export CARGO_HOME="$(CARGOTMP)" && \
+	  export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="$(CARGO_LINKER)" && \
 	  export LIBRARY_PATH="$${LIBRARY_PATH};$(LIBDIR)/libgcc_mock" && \
 	  export CC="$(CC)" && \
 	  export CFLAGS="$(CFLAGS)" && \
 	  export RUSTFLAGS="$(RUSTFLAGS)" && \
-	  cargo build -j $(CARGO_JOBS) --locked --target $(TARGET) --lib --profile $(PROFILE) $(FEATURE_FLAGS) --manifest-path ./rust/Cargo.toml --target-dir $(TARGET_DIR)
+	  cargo build -j $(CARGO_JOBS) --locked --offline --target $(TARGET) --lib --profile $(PROFILE) $(FEATURE_FLAGS) --manifest-path ./rust/Cargo.toml --target-dir $(TARGET_DIR)
+	rm -Rf $(CARGOTMP) $(VENDOR_DIR)
 
 clean_intermediate: $(SHLIB)
 	rm -f $(STATLIB)
