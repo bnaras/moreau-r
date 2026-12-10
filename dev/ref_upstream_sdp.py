@@ -1,0 +1,155 @@
+"""Data for the port of Moreau's tests of the positive semidefinite cone.
+
+Moreau's packages/moreau/tests/python/test_sdp.py (tag v0.5.0) draws part of
+its problem data from numpy's random number generator and states one problem
+in CVXPY. R can do neither, so this script builds those data exactly as that
+file does and writes them as R code, which inst/tinytest/test_upstream_sdp.R
+reads.
+
+The constructions below are copied from that file (Apache License 2.0).
+
+Run from an environment that has `moreau` and `cvxpy` installed:
+
+    python dev/ref_upstream_sdp.py inst/tinytest/upstream_sdp_data.R
+"""
+
+import sys
+
+import cvxpy as cp
+import numpy as np
+from scipy import sparse
+
+import moreau
+
+data = {}
+
+# --- TestPSDBackward.setup_method ------------------------------------------------
+np.random.seed(42)
+n = 6
+L = np.random.randn(n, n)
+P = L.T @ L + 1.0 * np.eye(n)
+q = np.random.randn(n) * 0.1
+data["backward_setup"] = {"P": P, "q": q}
+
+# --- TestPSDBackward.test_backward_dq --------------------------------------------
+np.random.seed(101)
+data["test_backward_dq"] = {"dx_bar": np.random.randn(6), "dy_bar": np.random.randn(6)}
+
+# --- TestPSDBackward.test_backward_db --------------------------------------------
+np.random.seed(102)
+data["test_backward_db"] = {"dx_bar": np.random.randn(6), "dy_bar": np.random.randn(6)}
+
+# --- TestPSDBackward.test_backward_psd_dim1 --------------------------------------
+np.random.seed(103)
+data["test_backward_psd_dim1"] = {"dx_bar": np.random.randn(2), "dy_bar": np.random.randn(2)}
+
+# --- TestPSDBackward.test_backward_mixed_psd_zero --------------------------------
+np.random.seed(104)
+n = 4
+m = 4
+A = np.random.randn(m, n) * 0.5
+A[0, :] = [1, 1, 0, 0]
+q = np.random.randn(n) * 0.1
+x0 = np.zeros(n)
+b = A @ x0 + np.array([1.0, 1.0, 0.0, 1.0])
+dx_bar = np.random.randn(n)
+dy_bar = np.random.randn(m)
+data["test_backward_mixed_psd_zero"] = {"A": A, "q": q, "b": b, "dx_bar": dx_bar, "dy_bar": dy_bar}
+
+# --- TestPSDLogDetSchurRegression.test_logdet_schur_psd_solves --------------------
+d = 3
+S = np.array([[1.0, 0.5, 0.3], [0.5, 1.0, 0.2], [0.3, 0.2, 1.0]])
+Sigma = cp.Variable((d, d), symmetric=True)
+Lambda = cp.Variable((d, d), symmetric=True)
+prob = cp.Problem(
+    cp.Maximize(cp.log_det(Lambda) - cp.trace(Lambda @ S)),
+    [cp.bmat([[Lambda, np.eye(d)], [np.eye(d), Sigma]]) >> 0, cp.diag(Sigma) == 1],
+)
+pdata, _, _ = prob.get_problem_data(cp.CLARABEL)
+cd = pdata["dims"]
+c = np.asarray(pdata["c"]).ravel()
+A = sparse.csr_matrix(pdata["A"])
+b = np.asarray(pdata["b"]).ravel()
+n, m = c.shape[0], b.shape[0]
+
+# The upstream assertions must hold for these data in Python.
+cones = moreau.Cones(
+    num_zero_cones=cd.zero,
+    num_nonneg_cones=cd.nonneg,
+    so_cone_dims=list(cd.soc),
+    num_exp_cones=cd.exp,
+    power_alphas=list(cd.p3d),
+    psd_dims=list(cd.psd),
+)
+solver = moreau.Solver(sparse.csr_matrix((n, n)), c, A, b, cones, moreau.Settings(device="cpu"))
+solver.solve()
+assert solver.info.status in (moreau.SolverStatus.Solved, moreau.SolverStatus.AlmostSolved)
+np.testing.assert_allclose(solver.info.obj_val, 2.6143375, atol=1e-4)
+print("logdet: n %d m %d  %s  obj %.10g" % (n, m, solver.info.status.name, solver.info.obj_val))
+
+A_coo = A.tocoo()
+data["test_logdet_schur_psd_solves"] = {
+    "n": n,
+    "m": m,
+    "c": c,
+    # The nonzero entries of A: row and column (counted from 1) and value.
+    "A_i": A_coo.row + 1,
+    "A_j": A_coo.col + 1,
+    "A_x": A_coo.data,
+    "b": b,
+    "zero": cd.zero,
+    "nonneg": cd.nonneg,
+    "soc": np.asarray(list(cd.soc), dtype=np.int64),
+    "exp": cd.exp,
+    "power": np.asarray(list(cd.p3d), dtype=float),
+    "psd": np.asarray(list(cd.psd), dtype=np.int64),
+}
+
+
+def r_value(v, indent):
+    """R code for a number, an array or a dictionary of them."""
+    if isinstance(v, dict):
+        pad = " " * (indent + 2)
+        items = ["%s%s = %s" % (pad, k, r_value(x, indent + 2)) for k, x in v.items()]
+        return "list(\n" + ",\n".join(items) + "\n" + " " * indent + ")"
+    if isinstance(v, (bool, np.bool_)):
+        return "TRUE" if v else "FALSE"
+    if isinstance(v, (int, np.integer)):
+        return "%dL" % v
+    if isinstance(v, (float, np.floating)):
+        return "%.17g" % v
+    a = np.asarray(v)
+    if a.dtype == bool:
+        cells = ["TRUE" if t else "FALSE" for t in a.ravel()]
+        empty = "logical()"
+    elif np.issubdtype(a.dtype, np.integer):
+        cells = ["%dL" % t for t in a.ravel()]
+        empty = "integer()"
+    else:
+        cells = ["%.17g" % t for t in a.ravel()]
+        empty = "numeric()"
+    if not cells:
+        return empty
+    pad = " " * (indent + 2)
+    rows = [", ".join(cells[k : k + 4]) for k in range(0, len(cells), 4)]
+    body = "c(\n" + ",\n".join(pad + r for r in rows) + "\n" + " " * indent + ")"
+    if a.ndim == 1:
+        return body
+    return "matrix(%s, %d, %d, byrow = TRUE)" % (body, a.shape[0], a.shape[1])
+
+
+def main(path):
+    lines = [
+        "## Generated by dev/ref_upstream_sdp.py; do not edit.",
+        "## Data that Moreau's packages/moreau/tests/python/test_sdp.py (tag v0.5.0)",
+        "## draws from numpy's random number generator, and the conic form CVXPY %s"
+        % cp.__version__,
+        "## gives its log-determinant problem.",
+        "upstream_sdp_data <- " + r_value(data, 0),
+    ]
+    with open(path, "w") as f:
+        f.write("\n".join(lines) + "\n")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])
