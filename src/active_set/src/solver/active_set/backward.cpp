@@ -11,7 +11,9 @@
  *
  * This file differs from Moreau v0.5.0: it was changed for the R package
  * 'moreau'. memset() and memcpy() are not called for a problem without
- * constraints, whose arrays are empty and whose pointers are null.
+ * constraints, whose arrays are empty and whose pointers are null. The
+ * unused variable h of backward_smoothed() is removed (s_mu names the same
+ * buffer).
  */
 
 #include "moreau/solver/active_set/backward.hpp"
@@ -140,7 +142,6 @@ static void backward_smoothed(
     double* dH_out, double* dq_out, double* dA_out, double* db_out
 ) {
     double* z_mu = bw.z_mu.data();
-    double* h = bw.h_weights.data();  // reuse as s_mu
     double* v1 = bw.v1.data();
     double* v3 = bw.v2.data();  // adjoint dual
     double* dx_bar_eff = bw.dx_bar_eff.data();
