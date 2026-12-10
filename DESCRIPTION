@@ -15,15 +15,19 @@ Authors@R: c(
            comment = "Author of 'Clarabel.rs', from which the CPU solver is derived"),
     person("Quill", "Healey III", role = c("ctb", "cph"),
            comment = "Author of 'diffqcp', from which the differentiation pass is derived"),
+    person("Daniel", "Arnström", role = c("ctb", "cph"),
+           comment = "Author of 'DAQP', from which the active-set solver is derived"),
     person(given = "The authors of the dependency Rust crates", role = c("ctb"),
            comment = "see inst/AUTHORS file for details"))
 Description: An interface to the 'Moreau' solver for convex conic
     optimization problems with a quadratic objective. It solves linear,
     quadratic, second-order cone, semidefinite, exponential cone and power
-    cone programs with an interior point method, solves batches of problems
-    that share a sparsity structure in parallel, accepts warm starts, and
-    computes derivatives of the solution with respect to the problem data.
-    The solver is written in 'Rust'.
+    cone programs with an interior point method, and quadratic programs
+    also with an active-set method. It solves batches of problems that share
+    a sparsity structure in parallel, accepts warm starts, and computes
+    derivatives of the solution with respect to the problem data. The
+    interior point method is written in 'Rust' and the active-set method
+    in 'C++'.
 License: Apache License (== 2.0)
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)

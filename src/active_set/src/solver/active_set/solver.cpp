@@ -10,19 +10,24 @@
  * CPU-only batched QP solver based on the dual active-set method.
  *
  * Uses std::thread for batch parallelism (no OpenMP dependency).
+ *
+ * This file differs from Moreau v0.5.0: it was changed for the R package
+ * 'moreau'. Verbose output goes to moreau_as_print() instead of std::cout,
+ * and the setting max_threads limits the number of threads of a batch.
  */
 
 #include "moreau/solver/active_set/solver.hpp"
 #include "moreau/solver/active_set/core.hpp"
 #include "moreau/solver/active_set/transform.hpp"
 #include "moreau/solver/active_set/backward.hpp"
+#include "moreau/active_set_c_api.h"
 #include <chrono>
 #include <cstring>
 #include <cmath>
 #include <limits>
 #include <thread>
 #include <algorithm>
-#include <iostream>
+#include <sstream>
 #include <iomanip>
 #include <numeric>
 #include <string>
@@ -30,19 +35,36 @@
 namespace moreau {
 
 // ============================================================================
+// Verbose output
+// ============================================================================
+
+// Progress text is collected in a string stream and handed to
+// moreau_as_print(), which the embedding program defines. All of it is
+// produced on the thread that calls the solver.
+static void emit(const std::ostringstream& out) {
+    moreau_as_print(out.str().c_str());
+}
+
+// ============================================================================
 // Batch parallelism via std::thread
 // ============================================================================
 
-static unsigned int get_num_threads(int64_t batchSize) {
+// Threads for a batch: one per problem, up to `max_threads`, or up to the
+// number of hardware threads when `max_threads` is 0.
+static unsigned int get_num_threads(int64_t batchSize, int max_threads) {
     if (batchSize <= 1) return 1;
-    unsigned int hw = std::thread::hardware_concurrency();
-    if (hw == 0) hw = 4;
-    return std::min(hw, static_cast<unsigned int>(batchSize));
+    unsigned int limit;
+    if (max_threads > 0) {
+        limit = static_cast<unsigned int>(max_threads);
+    } else {
+        limit = std::thread::hardware_concurrency();
+        if (limit == 0) limit = 4;
+    }
+    return std::min(limit, static_cast<unsigned int>(batchSize));
 }
 
 template<typename F>
-static void parallel_for(int64_t batchSize, F&& fn) {
-    unsigned int nthreads = get_num_threads(batchSize);
+static void parallel_for(int64_t batchSize, unsigned int nthreads, F&& fn) {
     if (nthreads <= 1) {
         for (int64_t i = 0; i < batchSize; i++) fn(i);
         return;
@@ -149,39 +171,45 @@ ActiveSetSolver::ActiveSetSolver(
     b_cached_.resize(batchSize * m);
 
     if (verbose_) {
-        std::cout << "┌───────────────────────────────────────────────────────────┐\n";
-        std::cout << "│        Moreau  ─  Active-Set QP Solver (CPU)              │\n";
-        std::cout << "└───────────────────────────────────────────────────────────┘\n";
+        std::ostringstream out;
+        out << "┌───────────────────────────────────────────────────────────┐\n";
+        out << "│        Moreau  ─  Active-Set QP Solver (CPU)              │\n";
+        out << "└───────────────────────────────────────────────────────────┘\n";
         if (batchSize > 1)
-            std::cout << "\nbatch size: " << batchSize << "\n";
-        std::cout << "\nproblem:\n";
-        std::cout << "  variables     = " << n << "\n";
-        std::cout << "  constraints   = " << m << "\n";
-        std::cout << "  nnz(P)        = " << nnzP << "\n";
-        std::cout << "  nnz(A)        = " << nnzA << "\n";
-        std::cout << "  cones (total) = " << (numZeroCones_ + numNonnegCones_) << "\n";
+            out << "\nbatch size: " << batchSize << "\n";
+        out << "\nproblem:\n";
+        out << "  variables     = " << n << "\n";
+        out << "  constraints   = " << m << "\n";
+        out << "  nnz(P)        = " << nnzP << "\n";
+        out << "  nnz(A)        = " << nnzA << "\n";
+        out << "  cones (total) = " << (numZeroCones_ + numNonnegCones_) << "\n";
         if (numZeroCones_ > 0)
-            std::cout << "          Zero : " << numZeroCones_ << "\n";
+            out << "          Zero : " << numZeroCones_ << "\n";
         if (numNonnegCones_ > 0)
-            std::cout << "    Nonnegative : " << numNonnegCones_ << "\n";
-        std::cout << "\nsettings:\n";
-        std::cout << "  linear algebra: dense\n";
-        std::cout << "  max iter = " << settings_.iter_limit
+            out << "    Nonnegative : " << numNonnegCones_ << "\n";
+        out << "\nsettings:\n";
+        out << "  linear algebra: dense\n";
+        out << "  max iter = " << settings_.iter_limit
                   << ", primal_tol = " << std::scientific << std::setprecision(1)
                   << settings_.primal_tol
                   << ", dual_tol = " << settings_.dual_tol << "\n";
-        std::cout << "  parallelism: " << get_num_threads(batchSize)
+        out << "  parallelism: " << num_threads()
                   << " threads (std::thread)\n";
         if (enable_grad_) {
             const char* dm = (settings_.diff_method == ActiveSetDiffMethod::Smoothed)
                              ? "smoothed" : "exact";
-            std::cout << "  differentiation: " << dm;
+            out << "  differentiation: " << dm;
             if (settings_.diff_method == ActiveSetDiffMethod::Smoothed)
-                std::cout << " (μ=" << settings_.diff_smoothing_mu << ")";
-            std::cout << "\n";
+                out << " (μ=" << settings_.diff_smoothing_mu << ")";
+            out << "\n";
         }
-        std::cout << std::defaultfloat << "\n";
+        out << std::defaultfloat << "\n";
+        emit(out);
     }
+}
+
+unsigned int ActiveSetSolver::num_threads() const {
+    return get_num_threads(batchSize_, settings_.max_threads);
 }
 
 void ActiveSetSolver::setup(const double* P_values, const double* A_values, bool shared) {
@@ -216,23 +244,25 @@ void ActiveSetSolver::setup(const double* P_values, const double* A_values, bool
 static void verbose_iter_callback(int iter, int n_active, double fval,
                                    int added, int removed, void* user_data) {
     (void)user_data;
-    std::cout << std::right << std::setw(4) << iter
+    std::ostringstream out;
+    out << std::right << std::setw(4) << iter
               << std::setw(8) << n_active;
 
     if (fval > 0) {
-        std::cout << "  " << std::scientific << std::setprecision(3)
+        out << "  " << std::scientific << std::setprecision(3)
                   << std::setw(12) << fval;
     } else {
-        std::cout << "  " << std::setw(12) << "---";
+        out << "  " << std::setw(12) << "---";
     }
 
     if (added > 0 || removed > 0) {
-        std::cout << "   ";
-        if (added > 0) std::cout << "+" << added;
-        if (added > 0 && removed > 0) std::cout << " ";
-        if (removed > 0) std::cout << "-" << removed;
+        out << "   ";
+        if (added > 0) out << "+" << added;
+        if (added > 0 && removed > 0) out << " ";
+        if (removed > 0) out << "-" << removed;
     }
-    std::cout << std::defaultfloat << "\n";
+    out << std::defaultfloat << "\n";
+    emit(out);
 }
 
 void ActiveSetSolver::solve(const double* q, const double* b) {
@@ -245,17 +275,19 @@ void ActiveSetSolver::solve(const double* q, const double* b) {
     std::memcpy(b_cached_.data(), b, batchSize_ * m_ * sizeof(double));
 
     if (verbose_) {
+        std::ostringstream out;
         if (batchSize_ == 1) {
-            std::cout << "iter  active        fval   changes\n";
-            std::cout << "───────────────────────────────────────\n";
+            out << "iter  active        fval   changes\n";
+            out << "───────────────────────────────────────\n";
         } else {
-            std::cout << "solving " << batchSize_ << " problems...\n";
+            out << "solving " << batchSize_ << " problems...\n";
         }
+        emit(out);
     }
 
     auto start = std::chrono::high_resolution_clock::now();
 
-    parallel_for(batchSize_, [&](int64_t batch) {
+    parallel_for(batchSize_, num_threads(), [&](int64_t batch) {
         const double* H = matrices_shared_ ?
             H_dense_.data() : H_dense_.data() + batch * n_ * n_;
         const double* A = matrices_shared_ ?
@@ -290,19 +322,21 @@ void ActiveSetSolver::solve(const double* q, const double* b) {
         }
         double avg_iters = batchSize_ > 0 ? (double)total_iters / batchSize_ : 0;
 
-        std::cout << "─────────────────────────────────────────────────────────────\n";
-        std::cout << std::fixed << std::setprecision(4);
-        std::cout << "  solve time    = " << solve_time * 1000.0 << " ms";
+        std::ostringstream out;
+        out << "─────────────────────────────────────────────────────────────\n";
+        out << std::fixed << std::setprecision(4);
+        out << "  solve time    = " << solve_time * 1000.0 << " ms";
         if (batchSize_ > 1)
-            std::cout << "  (" << std::setprecision(0)
+            out << "  (" << std::setprecision(0)
                       << batchSize_ / solve_time << " solves/s)";
-        std::cout << "\n" << std::setprecision(1);
-        std::cout << "  iterations    = " << avg_iters << " avg, " << max_iters_val << " max\n";
-        std::cout << "  status        = " << n_solved << " solved";
-        if (n_infeas > 0) std::cout << ", " << n_infeas << " infeasible";
-        if (n_maxiter > 0) std::cout << ", " << n_maxiter << " max_iter";
-        if (n_error > 0) std::cout << ", " << n_error << " error";
-        std::cout << "\n" << std::defaultfloat << std::flush;
+        out << "\n" << std::setprecision(1);
+        out << "  iterations    = " << avg_iters << " avg, " << max_iters_val << " max\n";
+        out << "  status        = " << n_solved << " solved";
+        if (n_infeas > 0) out << ", " << n_infeas << " infeasible";
+        if (n_maxiter > 0) out << ", " << n_maxiter << " max_iter";
+        if (n_error > 0) out << ", " << n_error << " error";
+        out << "\n" << std::defaultfloat;
+        emit(out);
     }
 }
 
@@ -319,7 +353,7 @@ void ActiveSetSolver::solve_warm_start(const double* q, const double* b,
 
     auto start = std::chrono::high_resolution_clock::now();
 
-    parallel_for(batchSize_, [&](int64_t batch) {
+    parallel_for(batchSize_, num_threads(), [&](int64_t batch) {
         const double* H = matrices_shared_ ?
             H_dense_.data() : H_dense_.data() + batch * n_ * n_;
         const double* A = matrices_shared_ ?
@@ -420,7 +454,7 @@ void ActiveSetSolver::backward(const double* dx, const double* dz, const double*
     std::fill(db.begin(), db.end(), 0.0);
 
     // Ensure per-thread workspaces are allocated
-    unsigned int nthreads = get_num_threads(batchSize_);
+    unsigned int nthreads = num_threads();
     if (bw_workspaces_.size() < nthreads) {
         bw_workspaces_.resize(nthreads);
         dH_dense_bufs_.resize(nthreads);
@@ -531,7 +565,7 @@ void ActiveSetSolver::backward_with_data(
     std::fill(dA_values.begin(), dA_values.end(), 0.0);
     std::fill(db.begin(), db.end(), 0.0);
 
-    unsigned int nthreads = get_num_threads(batchSize_);
+    unsigned int nthreads = num_threads();
     if (bw_workspaces_.size() < nthreads) {
         bw_workspaces_.resize(nthreads);
         dH_dense_bufs_.resize(nthreads);

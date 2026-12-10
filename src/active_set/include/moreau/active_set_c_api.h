@@ -10,6 +10,10 @@
  *
  * All data is double precision (float64). Matrices are CSR format.
  * All pointers are host pointers.
+ *
+ * This file differs from Moreau v0.5.0: it was changed for the R package
+ * 'moreau', which added moreau_as_print(), the setting max_threads and
+ * moreau_as_get_num_threads().
  */
 
 #ifndef MOREAU_ACTIVE_SET_C_API_H
@@ -44,6 +48,20 @@ typedef enum {
 const char* moreau_as_last_error(void);
 
 /* ========================================================================= */
+/* Verbose output                                                            */
+/* ========================================================================= */
+
+/**
+ * @brief Receives the progress text of a verbose solver.
+ *
+ * The solver does not define this function. The program that embeds the
+ * solver defines it, and so decides where the text goes. `text` is a
+ * NUL-terminated UTF-8 string, valid during the call only. The function is
+ * called from the thread that calls the solver, never from a worker thread.
+ */
+void moreau_as_print(const char* text);
+
+/* ========================================================================= */
 /* Differentiation method                                                    */
 /* ========================================================================= */
 
@@ -69,6 +87,10 @@ typedef struct {
 
     moreau_as_diff_method_t diff_method;  /* default EXACT */
     double diff_smoothing_mu;             /* default 1e-4 */
+
+    /* Largest number of threads a batch runs on.
+       default 0: one per hardware thread */
+    int    max_threads;
 } moreau_as_settings_t;
 
 /**
@@ -331,6 +353,17 @@ moreau_as_error_t moreau_as_get_dims(
     int64_t* batch_size_out,
     int64_t* nnz_P_out,
     int64_t* nnz_A_out
+);
+
+/**
+ * @brief Get the number of threads a solve or a backward pass runs on.
+ *
+ * This is the batch size, limited by `max_threads` of the settings or, when
+ * that is 0, by the number of hardware threads.
+ */
+moreau_as_error_t moreau_as_get_num_threads(
+    const moreau_as_solver_t* solver,
+    int* num_threads_out
 );
 
 #ifdef __cplusplus

@@ -1,6 +1,10 @@
 //! FFI bindings to the C++ active-set QP solver.
 //!
 //! Wraps the C API from `active_set_c_api.h` with safe Rust types.
+//!
+//! This file is `src/active_set_ffi.rs` of the crate `moreau-cpu` of Moreau
+//! v0.5.0, changed for the R package 'moreau', which added the setting
+//! `max_threads` and `ActiveSetSolver::num_threads()`.
 
 use std::ffi::CStr;
 use std::ptr;
@@ -56,6 +60,8 @@ pub struct moreau_as_settings_t {
     pub cycle_tol: i32,
     pub diff_method: moreau_as_diff_method_t,
     pub diff_smoothing_mu: f64,
+    /// Largest number of threads a batch runs on; 0 = one per hardware thread.
+    pub max_threads: i32,
 }
 
 #[repr(C)]
@@ -202,6 +208,11 @@ extern "C" {
         nnz_P_out: *mut i64,
         nnz_A_out: *mut i64,
     ) -> moreau_as_error_t;
+
+    pub fn moreau_as_get_num_threads(
+        solver: *const moreau_as_solver_s,
+        num_threads_out: *mut std::ffi::c_int,
+    ) -> moreau_as_error_t;
 }
 
 // ============================================================================
@@ -247,6 +258,7 @@ impl Default for ActiveSetSettings {
             cycle_tol: 0,
             diff_method: moreau_as_diff_method_t::MOREAU_AS_DIFF_EXACT,
             diff_smoothing_mu: 0.0,
+            max_threads: 0,
         };
         unsafe { moreau_as_settings_default(&mut inner) };
         Self { inner }
@@ -486,6 +498,14 @@ impl ActiveSetSolver {
     pub fn solve_time(&self) -> Result<f64, String> {
         let mut t = 0.0;
         let err = unsafe { moreau_as_get_solve_time(self.handle, &mut t) };
+        check(err)?;
+        Ok(t)
+    }
+
+    /// Number of threads a solve or a backward pass of the batch runs on.
+    pub fn num_threads(&self) -> Result<i32, String> {
+        let mut t: std::ffi::c_int = 0;
+        let err = unsafe { moreau_as_get_num_threads(self.handle, &mut t) };
         check(err)?;
         Ok(t)
     }

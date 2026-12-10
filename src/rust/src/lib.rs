@@ -1,9 +1,16 @@
 // R bindings for the Moreau CPU solver.
 //
-// The binding wraps `moreau::solver::CompiledSolver`, the same struct that
-// Moreau's Python package uses for both single problems and batches. All
-// matrix data crosses the boundary in CSR form with 0-based indices, and all
-// batched vectors are flat, one problem after the other.
+// Two solvers are bound, with the same methods and the same result layout:
+//
+//   MoreauSolver     the interior point method: `moreau::solver::CompiledSolver`,
+//                    the struct that Moreau's Python package uses for both
+//                    single problems and batches
+//   MoreauActiveSet  the active-set method for quadratic programs: the C++
+//                    solver in `src/active_set/`, reached through the wrapper
+//                    in `active_set_ffi.rs`
+//
+// All matrix data crosses the boundary in CSR form with 0-based indices, and
+// all batched vectors are flat, one problem after the other.
 //
 // The R code in `R/` is responsible for validating user input and for
 // building canonical CSR structure. The functions here check only what is
@@ -11,12 +18,20 @@
 
 #![allow(non_snake_case)]
 
+// The wrapper of the C++ active-set solver, from the `moreau-cpu` crate. That
+// crate compiles it only together with a cmake build of the C++ code; here R
+// compiles the C++ code, so the wrapper is part of this crate. Not all of it
+// is used.
+#[allow(dead_code)]
+mod active_set_ffi;
+
 use savvy::savvy;
 use savvy::{
-    IntegerSexp, ListSexp, LogicalSexp, NumericScalar, OwnedIntegerSexp, OwnedListSexp,
-    OwnedLogicalSexp, OwnedRealSexp, OwnedStringSexp, RealSexp, Sexp,
+    IntegerSexp, ListSexp, LogicalSexp, NotAvailableValue, NumericScalar, OwnedIntegerSexp,
+    OwnedListSexp, OwnedLogicalSexp, OwnedRealSexp, OwnedStringSexp, RealSexp, Sexp,
 };
 
+use active_set_ffi::{moreau_as_diff_method_t, ActiveSetSettings, ActiveSetSolver};
 use moreau::solver::{
     CompiledSolver, DefaultSettings, DefaultSolution, DiffMethod, SupportedConeT, SupportedXConeT,
     UpstreamGradients,
@@ -724,5 +739,382 @@ impl MoreauSolver {
         let v = i32::try_from(self.inner.num_threads())
             .map_err(|_| err("thread count does not fit an R integer"))?;
         v.try_into()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The active-set solver
+// ---------------------------------------------------------------------------
+
+fn scalar_i32(v: Sexp, name: &str) -> savvy::Result<i32> {
+    let u = scalar_u32(v, name)?;
+    i32::try_from(u).map_err(|_| err(format!("setting '{name}' is too large")))
+}
+
+fn as_diff_method_from_str(s: &str) -> savvy::Result<moreau_as_diff_method_t> {
+    match s {
+        "exact" => Ok(moreau_as_diff_method_t::MOREAU_AS_DIFF_EXACT),
+        "smoothed" => Ok(moreau_as_diff_method_t::MOREAU_AS_DIFF_SMOOTHED),
+        other => Err(err(format!(
+            "active-set setting 'diff_method' must be \"exact\" or \"smoothed\", got \"{other}\""
+        ))),
+    }
+}
+
+// Build active-set settings from a named R list. A setting that is not in
+// the list keeps the default of the C++ solver; a name that is not known
+// here is an error.
+fn build_active_set_settings(list: &ListSexp) -> savvy::Result<ActiveSetSettings> {
+    let mut settings = ActiveSetSettings::default();
+    let s = settings.as_raw_mut();
+    for (name, value) in list.iter() {
+        match name {
+            "primal_tol" => s.primal_tol = scalar_f64(value, name)?,
+            "dual_tol" => s.dual_tol = scalar_f64(value, name)?,
+            "zero_tol" => s.zero_tol = scalar_f64(value, name)?,
+            "pivot_tol" => s.pivot_tol = scalar_f64(value, name)?,
+            "progress_tol" => s.progress_tol = scalar_f64(value, name)?,
+            "fval_bound" => s.fval_bound = scalar_f64(value, name)?,
+            "iter_limit" => s.iter_limit = scalar_i32(value, name)?,
+            "time_limit" => s.time_limit = scalar_f64(value, name)?,
+            "cycle_tol" => s.cycle_tol = scalar_i32(value, name)?,
+            "diff_method" => s.diff_method = as_diff_method_from_str(&scalar_string(value, name)?)?,
+            "diff_smoothing_mu" => s.diff_smoothing_mu = scalar_f64(value, name)?,
+            "max_threads" => s.max_threads = scalar_i32(value, name)?,
+            other => return Err(err(format!("unknown active-set setting '{other}'"))),
+        }
+    }
+    Ok(settings)
+}
+
+// The default settings of the C++ active-set solver, with the names
+// `build_active_set_settings` accepts. The R package compares its own
+// defaults against these in a test.
+#[savvy]
+fn moreau_active_set_default_settings() -> savvy::Result<Sexp> {
+    let settings = ActiveSetSettings::default();
+    let s = settings.as_raw();
+    let int = |v: i32| -> savvy::Result<OwnedIntegerSexp> {
+        let mut out = OwnedIntegerSexp::new(1)?;
+        out[0] = v;
+        Ok(out)
+    };
+    let diff_method = match s.diff_method {
+        moreau_as_diff_method_t::MOREAU_AS_DIFF_EXACT => "exact",
+        moreau_as_diff_method_t::MOREAU_AS_DIFF_SMOOTHED => "smoothed",
+    };
+
+    let mut out = OwnedListSexp::new(12, true)?;
+    out.set_name_and_value(0, "primal_tol", real1(s.primal_tol)?)?;
+    out.set_name_and_value(1, "dual_tol", real1(s.dual_tol)?)?;
+    out.set_name_and_value(2, "zero_tol", real1(s.zero_tol)?)?;
+    out.set_name_and_value(3, "pivot_tol", real1(s.pivot_tol)?)?;
+    out.set_name_and_value(4, "progress_tol", real1(s.progress_tol)?)?;
+    out.set_name_and_value(5, "fval_bound", real1(s.fval_bound)?)?;
+    out.set_name_and_value(6, "iter_limit", int(s.iter_limit)?)?;
+    out.set_name_and_value(7, "time_limit", real1(s.time_limit)?)?;
+    out.set_name_and_value(8, "cycle_tol", int(s.cycle_tol)?)?;
+    out.set_name_and_value(9, "diff_method", OwnedStringSexp::try_from_scalar(diff_method)?)?;
+    out.set_name_and_value(10, "diff_smoothing_mu", real1(s.diff_smoothing_mu)?)?;
+    out.set_name_and_value(11, "max_threads", int(s.max_threads)?)?;
+    out.into()
+}
+
+fn to_i64_vec(x: &[usize]) -> Vec<i64> {
+    // A usize that came from an R integer fits an i64.
+    x.iter().map(|&v| v as i64).collect()
+}
+
+// The active-set solver for quadratic programs with equality rows (zero
+// cone) followed by inequality rows (nonnegative cone). It stores P and A as
+// dense matrices. Its methods take the arguments of the methods of
+// `MoreauSolver` and return results of the same layout, so that the R code
+// treats the two alike.
+#[savvy]
+struct MoreauActiveSet {
+    inner: ActiveSetSolver,
+    n: usize,
+    m: usize,
+    batch_size: usize,
+    nnz_P: usize,
+    nnz_A: usize,
+    is_setup: bool,
+    has_solved: bool,
+}
+
+impl MoreauActiveSet {
+    fn check_batch_size(&self, batch_size: i32) -> savvy::Result<()> {
+        if to_usize(batch_size, "the batch size")? != self.batch_size {
+            return Err(err(format!(
+                "this solver was created for {} problems, not {batch_size}",
+                self.batch_size
+            )));
+        }
+        Ok(())
+    }
+}
+
+#[savvy]
+impl MoreauActiveSet {
+    // Create a solver from the sparsity structure of P and A (CSR, 0-based),
+    // the number of equality and inequality rows and the settings. The batch
+    // size is fixed here. Matrix values come later, in `setup`.
+    fn new(
+        n: i32,
+        m: i32,
+        batch_size: i32,
+        P_row_offsets: IntegerSexp,
+        P_col_indices: IntegerSexp,
+        A_row_offsets: IntegerSexp,
+        A_col_indices: IntegerSexp,
+        num_zero: i32,
+        num_nonneg: i32,
+        settings: ListSexp,
+        enable_grad: bool,
+        verbose: bool,
+    ) -> savvy::Result<Self> {
+        let n = to_usize(n, "the number of variables")?;
+        let m = to_usize(m, "the number of constraint rows")?;
+        let batch_size = to_usize(batch_size, "the batch size")?;
+        if batch_size == 0 {
+            return Err(err("the batch size must be at least 1"));
+        }
+        let num_zero = to_usize(num_zero, "the number of equality rows")?;
+        let num_nonneg = to_usize(num_nonneg, "the number of inequality rows")?;
+        if num_zero + num_nonneg != m {
+            return Err(err(format!(
+                "the cones take {} rows, but there are {m} constraint rows",
+                num_zero + num_nonneg
+            )));
+        }
+
+        // The C++ solver indexes its dense arrays with `int`: an m by n
+        // matrix and triangular factors of side n and of side m.
+        let int_max = i32::MAX as u64;
+        let (n64, m64) = (n as u64, m as u64);
+        if n64 * (n64 + 1) / 2 > int_max || m64 * (m64 + 1) / 2 > int_max || m64 * n64 > int_max {
+            return Err(err(format!(
+                "the active-set solver stores dense matrices, and a problem with {n} variables \
+                 and {m} constraint rows is too large for it"
+            )));
+        }
+
+        let P_ro = to_usize_vec(&P_row_offsets, "a row offset of P")?;
+        let P_ci = to_usize_vec(&P_col_indices, "a column index of P")?;
+        let A_ro = to_usize_vec(&A_row_offsets, "a row offset of A")?;
+        let A_ci = to_usize_vec(&A_col_indices, "a column index of A")?;
+        check_csr(&P_ro, &P_ci, n, n, "P")?;
+        check_csr(&A_ro, &A_ci, m, n, "A")?;
+        let nnz_P = P_ci.len();
+        let nnz_A = A_ci.len();
+
+        let settings = build_active_set_settings(&settings)?;
+
+        let inner = ActiveSetSolver::new(
+            n as i64,
+            m as i64,
+            batch_size as i64,
+            &to_i64_vec(&P_ro),
+            &to_i64_vec(&P_ci),
+            nnz_P as i64,
+            &to_i64_vec(&A_ro),
+            &to_i64_vec(&A_ci),
+            nnz_A as i64,
+            num_zero as i64,
+            num_nonneg as i64,
+            &settings,
+            enable_grad,
+            verbose,
+        )
+        .map_err(err)?;
+
+        Ok(Self {
+            inner,
+            n,
+            m,
+            batch_size,
+            nnz_P,
+            nnz_A,
+            is_setup: false,
+            has_solved: false,
+        })
+    }
+
+    // Set the values of P and A (CSR order) for every problem. The value
+    // vectors are flat: all of problem 1, then all of problem 2, ...
+    fn setup(&mut self, P_values: RealSexp, A_values: RealSexp, batch_size: i32) -> savvy::Result<()> {
+        self.check_batch_size(batch_size)?;
+        if P_values.len() != self.batch_size * self.nnz_P {
+            return Err(err("the values of P must have one entry per nonzero of P and problem"));
+        }
+        if A_values.len() != self.batch_size * self.nnz_A {
+            return Err(err("the values of A must have one entry per nonzero of A and problem"));
+        }
+        self.inner
+            .setup(P_values.as_slice(), A_values.as_slice(), false)
+            .map_err(err)?;
+        self.is_setup = true;
+        self.has_solved = false;
+        Ok(())
+    }
+
+    // Set one P and one A (CSR order) that all problems share.
+    fn setup_shared(
+        &mut self,
+        P_values: RealSexp,
+        A_values: RealSexp,
+        batch_size: i32,
+    ) -> savvy::Result<()> {
+        self.check_batch_size(batch_size)?;
+        if P_values.len() != self.nnz_P {
+            return Err(err("the shared values of P must have one entry per nonzero of P"));
+        }
+        if A_values.len() != self.nnz_A {
+            return Err(err("the shared values of A must have one entry per nonzero of A"));
+        }
+        self.inner
+            .setup(P_values.as_slice(), A_values.as_slice(), true)
+            .map_err(err)?;
+        self.is_setup = true;
+        self.has_solved = false;
+        Ok(())
+    }
+
+    // Solve the problems that `setup` prepared, for the given q and b (flat,
+    // one problem after the other). The warm start vectors are flat in the
+    // same way; x, z and s come together or not at all. There are no direct
+    // cones, so `warm_z_x` must be absent.
+    fn solve(
+        &mut self,
+        q: RealSexp,
+        b: RealSexp,
+        warm_x: Option<RealSexp>,
+        warm_z: Option<RealSexp>,
+        warm_s: Option<RealSexp>,
+        warm_z_x: Option<RealSexp>,
+    ) -> savvy::Result<Sexp> {
+        if !self.is_setup {
+            return Err(err("the solver has no matrix values yet: call setup first"));
+        }
+        let (n, m, batch) = (self.n, self.m, self.batch_size);
+        let q = q.as_slice();
+        let b = b.as_slice();
+        if q.len() != batch * n {
+            return Err(err("q must have one entry per variable and problem"));
+        }
+        if b.len() != batch * m {
+            return Err(err("b must have one entry per constraint row and problem"));
+        }
+        if warm_z_x.is_some_and(|v| v.len() > 0) {
+            return Err(err("the active-set solver has no direct cones, so it takes no warm start for their duals"));
+        }
+
+        match (&warm_x, &warm_z, &warm_s) {
+            (Some(x), Some(z), Some(s)) => {
+                if x.len() != batch * n || z.len() != batch * m || s.len() != batch * m {
+                    return Err(err("the warm start vectors do not have the lengths of x, z and s"));
+                }
+                self.inner
+                    .solve_warm(q, b, x.as_slice(), z.as_slice(), s.as_slice())
+                    .map_err(err)?;
+            }
+            (None, None, None) => self.inner.solve(q, b).map_err(err)?,
+            _ => return Err(err("a warm start needs x, z and s together")),
+        }
+        self.has_solved = true;
+
+        let mut x = Vec::with_capacity(batch * n);
+        let mut z = Vec::with_capacity(batch * m);
+        let mut s = Vec::with_capacity(batch * m);
+        let mut status = OwnedIntegerSexp::new(batch)?;
+        let mut iterations = OwnedIntegerSexp::new(batch)?;
+        let mut obj_val = OwnedRealSexp::new(batch)?;
+        let mut not_reported = OwnedRealSexp::new(batch)?;
+        for i in 0..batch {
+            let sol = self.inner.get_solution(i as i64).map_err(err)?;
+            x.extend_from_slice(&sol.x);
+            z.extend_from_slice(&sol.z);
+            s.extend_from_slice(&sol.s);
+            status[i] = sol.status;
+            iterations[i] = sol.iterations;
+            obj_val[i] = sol.obj_val;
+            not_reported[i] = f64::na();
+        }
+        let solve_time = self.inner.solve_time().map_err(err)?;
+
+        // The layout of `pack_solutions`. This solver reports one objective
+        // value, which stands for the dual one too as in Moreau's Python
+        // package, and no residuals. The times of construction and setup are
+        // not measured here: 0 tells the R code to use its own.
+        let mut out = OwnedListSexp::new(13, true)?;
+        out.set_name_and_value(0, "x", OwnedRealSexp::try_from_slice(x.as_slice())?)?;
+        out.set_name_and_value(1, "z", OwnedRealSexp::try_from_slice(z.as_slice())?)?;
+        out.set_name_and_value(2, "s", OwnedRealSexp::try_from_slice(s.as_slice())?)?;
+        out.set_name_and_value(3, "z_x", OwnedRealSexp::new(0)?)?;
+        out.set_name_and_value(4, "status", status)?;
+        out.set_name_and_value(5, "obj_val", OwnedRealSexp::try_from_slice(obj_val.as_slice())?)?;
+        out.set_name_and_value(6, "obj_val_dual", obj_val)?;
+        out.set_name_and_value(7, "iterations", iterations)?;
+        out.set_name_and_value(8, "r_prim", OwnedRealSexp::try_from_slice(not_reported.as_slice())?)?;
+        out.set_name_and_value(9, "r_dual", not_reported)?;
+        out.set_name_and_value(10, "construction_time", real1(0.0)?)?;
+        out.set_name_and_value(11, "setup_time", real1(0.0)?)?;
+        out.set_name_and_value(12, "solve_time", real1(solve_time)?)?;
+        out.into()
+    }
+
+    // Gradients of a loss with respect to the problem data, from its
+    // gradients with respect to the solution of the last solve (flat, one
+    // problem after the other). Returns the gradients with respect to the
+    // values of P and A (CSR order), q and b, flat in the same way. There
+    // are no direct cones, so `dz_x` must be absent.
+    fn backward(
+        &mut self,
+        dx: RealSexp,
+        dz: RealSexp,
+        ds: RealSexp,
+        dz_x: Option<RealSexp>,
+    ) -> savvy::Result<Sexp> {
+        if !self.has_solved {
+            return Err(err("there is no solve to differentiate: call solve first"));
+        }
+        let (n, m, batch) = (self.n, self.m, self.batch_size);
+        if dx.len() != batch * n {
+            return Err(err("dx must have one entry per variable and problem"));
+        }
+        if dz.len() != batch * m || ds.len() != batch * m {
+            return Err(err("dz and ds must have one entry per constraint row and problem"));
+        }
+        if dz_x.is_some_and(|v| v.len() > 0) {
+            return Err(err("the active-set solver has no direct cones, so it takes no gradient for their duals"));
+        }
+
+        self.inner
+            .backward(dx.as_slice(), dz.as_slice(), ds.as_slice())
+            .map_err(err)?;
+
+        let mut dP = Vec::with_capacity(batch * self.nnz_P);
+        let mut dq = Vec::with_capacity(batch * n);
+        let mut dA = Vec::with_capacity(batch * self.nnz_A);
+        let mut db = Vec::with_capacity(batch * m);
+        for i in 0..batch {
+            let g = self.inner.get_backward(i as i64).map_err(err)?;
+            dP.extend_from_slice(&g.dp_values);
+            dq.extend_from_slice(&g.dq);
+            dA.extend_from_slice(&g.da_values);
+            db.extend_from_slice(&g.db);
+        }
+
+        let mut out = OwnedListSexp::new(4, true)?;
+        out.set_name_and_value(0, "dP_values", OwnedRealSexp::try_from_slice(dP.as_slice())?)?;
+        out.set_name_and_value(1, "dq", OwnedRealSexp::try_from_slice(dq.as_slice())?)?;
+        out.set_name_and_value(2, "dA_values", OwnedRealSexp::try_from_slice(dA.as_slice())?)?;
+        out.set_name_and_value(3, "db", OwnedRealSexp::try_from_slice(db.as_slice())?)?;
+        out.into()
+    }
+
+    // The number of threads a solve or a backward pass of the batch runs on.
+    fn num_threads(&self) -> savvy::Result<Sexp> {
+        self.inner.num_threads().map_err(err)?.try_into()
     }
 }

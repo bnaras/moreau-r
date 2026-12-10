@@ -39,6 +39,7 @@ Other contributors:
   \item Paul Goulart (Author of 'Clarabel.rs', from which the CPU solver is derived) [contributor, copyright holder]
   \item Yuwen Chen (Author of 'Clarabel.rs', from which the CPU solver is derived) [contributor, copyright holder]
   \item Quill Healey III (Author of 'diffqcp', from which the differentiation pass is derived) [contributor, copyright holder]
+  \item Daniel Arnström (Author of 'DAQP', from which the active-set solver is derived) [contributor, copyright holder]
   \item The authors of the dependency Rust crates (see inst/AUTHORS file for details) [contributor]
 }
 

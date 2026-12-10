@@ -15,8 +15,10 @@ savvy = "0.11.0"
 
 # The Moreau CPU solver, pinned to the release tag v0.5.0 of
 # https://github.com/moreau-project/moreau. Its library target is named
-# `moreau`. Built without the `active-set` feature (which needs cmake and a
-# C++ compiler) and with `sdp-r`, which takes BLAS and LAPACK from R.
+# `moreau`. Built with `sdp-r`, which takes BLAS and LAPACK from R, and
+# without the `active-set` feature: that feature builds the C++ active-set
+# solver with cmake. In this package R compiles that solver (the package's
+# src/active_set), and its Rust wrapper is this crate's src/active_set_ffi.rs.
 [dependencies.moreau-cpu]
 git = "https://github.com/moreau-project/moreau"
 rev = "6d0c4ff31e763ef29d26bf1dd9076b4d9378bafa"

@@ -56,9 +56,12 @@ P_SYMMETRY_TOL <- 1e-10
 #'       without direct cones.}
 #'     \item{`status`}{the solver status, a string such as `"Solved"`,
 #'       `"PrimalInfeasible"` or `"MaxIterations"`.}
-#'     \item{`obj_val`, `obj_val_dual`}{the primal and dual objective values.}
+#'     \item{`obj_val`, `obj_val_dual`}{the primal and dual objective values.
+#'       The active-set method reports one objective value, which is given
+#'       as both.}
 #'     \item{`iterations`}{the number of iterations.}
-#'     \item{`r_prim`, `r_dual`}{the primal and dual residuals.}
+#'     \item{`r_prim`, `r_dual`}{the primal and dual residuals; `NA` for the
+#'       active-set method, which reports none.}
 #'     \item{`construction_time`, `setup_time`, `solve_time`}{times in
 #'       seconds.}
 #'   }
@@ -106,6 +109,7 @@ moreau_solver <- function(P = NULL, q, A, b, cones, control = moreau_control()) 
 
   solver <- new_solver(
     P, A, n, m, cones, control,
+    batch_size = 1L,
     ## One problem is solved on one worker thread.
     num_threads = 1L,
     ## The zero pattern of b lets the solver split sparse semidefinite cones.
@@ -155,8 +159,8 @@ moreau_solver <- function(P = NULL, q, A, b, cones, control = moreau_control()) 
 #' @param batch_size the number of problems solved at once.
 #' @param control solver settings, from [moreau_control()].
 #' @param b_pattern optional logical vector of length `m`: which entries of
-#'   `b` can be nonzero in some problem. It lets the solver split sparse
-#'   positive semidefinite cones into smaller ones.
+#'   `b` can be nonzero in some problem. It lets the interior point method
+#'   split sparse positive semidefinite cones into smaller ones.
 #' @param solver a compiled solver.
 #' @param P_values,A_values the values of `P` and `A`: a vector with one
 #'   entry per pattern entry, used for all problems, or a matrix with one
@@ -210,7 +214,7 @@ moreau_compiled_solver <- function(P = NULL, A, cones, batch_size = 1L,
     }
   }
 
-  solver <- new_solver(P, A, n, m, cones, control,
+  solver <- new_solver(P, A, n, m, cones, control, batch_size = batch_size,
                        num_threads = control$threads, b_pattern = b_pattern)
   solver$batch_size <- batch_size
   class(solver) <- "moreau_compiled_solver"
@@ -516,6 +520,28 @@ check_cones_control <- function(cones, control) {
   if (!inherits(control, "moreau_control")) {
     cli::cli_abort("{.arg control} must come from {.fn moreau_control}.", call = parent.frame())
   }
+  ## The active-set method solves quadratic programs only.
+  if (control$solver == "active_set") {
+    if (length(cones$dir_cones) > 0L) {
+      cli::cli_abort(c(
+        "{.code solver = \"active_set\"} does not support direct cones.",
+        i = "Use {.code solver = \"ipm\"} or {.code \"auto\"}."
+      ), call = parent.frame())
+    }
+    unsupported <- c(
+      if (length(cones$soc) > 0L) "second-order",
+      if (length(cones$psd) > 0L) "positive semidefinite",
+      if (cones$exp > 0L) "exponential",
+      if (length(cones$power) > 0L) "power",
+      if (length(cones$gen_power) > 0L) "generalized power"
+    )
+    if (length(unsupported) > 0L) {
+      cli::cli_abort(c(
+        "{.code solver = \"active_set\"} supports zero and nonnegative cones only, but the problem has {cli::qty(length(unsupported))}{unsupported} cone{?s}.",
+        i = "Use {.code solver = \"ipm\"} or {.code \"auto\"}."
+      ), call = parent.frame())
+    }
+  }
   ## The smoothed derivative exists for zero, nonnegative and second-order
   ## cones only.
   if (control$ipm$diff_method == "smoothed") {
@@ -551,9 +577,14 @@ check_dots_empty <- function(...) {
   invisible(NULL)
 }
 
+## The active-set method stores P and A as dense matrices. Above this many
+## bytes for one copy of both, the user is warned, as in Moreau's Python
+## package.
+ACTIVE_SET_DENSE_WARN_BYTES <- 2^30
+
 ## Build the solver for a structure. `P` and `A` have been checked for type
 ## and dimension. Returns an environment: the solver objects are mutable.
-new_solver <- function(P, A, n, m, cones, control, num_threads, b_pattern) {
+new_solver <- function(P, A, n, m, cones, control, batch_size, num_threads, b_pattern) {
   for (i in seq_along(cones$dir_cones)) {
     largest <- max(cones$dir_cones[[i]]$indices)
     if (largest > n) {
@@ -585,23 +616,44 @@ new_solver <- function(P, A, n, m, cones, control, num_threads, b_pattern) {
     )
   }
 
-  enc <- cones_encode(cones)
-  dir <- cones_encode_direct(cones)
-  settings <- control_encode(control)
   started <- proc.time()[["elapsed"]]
-  ptr <- MoreauSolver$new(
-    n = n, m = m,
-    P_row_offsets = P_csr$p, P_col_indices = P_csr$j,
-    A_row_offsets = A_csr$p, A_col_indices = A_csr$j,
-    cone_types = enc$types, cone_dims = enc$dims,
-    cone_nalpha = enc$nalpha, cone_alphas = enc$alphas,
-    dir_types = dir$types, dir_nidx = dir$nidx, dir_dims = dir$dims,
-    dir_nalpha = dir$nalpha, dir_indices = dir$indices, dir_alphas = dir$alphas,
-    settings = settings$settings, ipm_settings = settings$ipm,
-    num_threads = num_threads,
-    enable_grad = control$enable_grad,
-    b_sparsity_pattern = b_pattern
-  )
+  if (control$solver == "active_set") {
+    dense_bytes <- 8 * (n * n + m * n)
+    if (dense_bytes > ACTIVE_SET_DENSE_WARN_BYTES) {
+      cli::cli_warn(c(
+        "The active-set solver stores {.arg P} and {.arg A} as dense matrices: at least {signif(dense_bytes / 2^30, 2)} GiB here, and about twice that during a solve.",
+        i = "Use {.code solver = \"ipm\"} for large sparse problems."
+      ), call = parent.frame())
+    }
+    ## The batch size is part of this solver's structure. The sparsity
+    ## pattern of b is of no use to it.
+    ptr <- MoreauActiveSet$new(
+      n = n, m = m, batch_size = batch_size,
+      P_row_offsets = P_csr$p, P_col_indices = P_csr$j,
+      A_row_offsets = A_csr$p, A_col_indices = A_csr$j,
+      num_zero = cones$zero, num_nonneg = cones$nonneg,
+      settings = control_encode_active_set(control, threads = num_threads),
+      enable_grad = control$enable_grad,
+      verbose = control$verbose
+    )
+  } else {
+    enc <- cones_encode(cones)
+    dir <- cones_encode_direct(cones)
+    settings <- control_encode(control)
+    ptr <- MoreauSolver$new(
+      n = n, m = m,
+      P_row_offsets = P_csr$p, P_col_indices = P_csr$j,
+      A_row_offsets = A_csr$p, A_col_indices = A_csr$j,
+      cone_types = enc$types, cone_dims = enc$dims,
+      cone_nalpha = enc$nalpha, cone_alphas = enc$alphas,
+      dir_types = dir$types, dir_nidx = dir$nidx, dir_dims = dir$dims,
+      dir_nalpha = dir$nalpha, dir_indices = dir$indices, dir_alphas = dir$alphas,
+      settings = settings$settings, ipm_settings = settings$ipm,
+      num_threads = num_threads,
+      enable_grad = control$enable_grad,
+      b_sparsity_pattern = b_pattern
+    )
+  }
 
   solver <- new.env(parent = emptyenv())
   solver$ptr <- ptr

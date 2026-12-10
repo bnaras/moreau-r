@@ -7,6 +7,9 @@
  * See the repository NOTICE file for the full license text.
  *
  * Pure CPU, no CUDA dependencies.
+ *
+ * This file differs from Moreau v0.5.0: it was changed for the R package
+ * 'moreau', which added the setting max_threads.
  */
 
 #pragma once
@@ -72,6 +75,9 @@ struct ActiveSetSettings {
     // Differentiation settings
     ActiveSetDiffMethod diff_method = ActiveSetDiffMethod::Exact;
     double diff_smoothing_mu = 1e-4;  // Smoothing parameter (larger = smoother)
+
+    // Largest number of threads a batch runs on; 0 = one per hardware thread
+    int max_threads = 0;
 };
 
 // ============================================================================

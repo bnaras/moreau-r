@@ -20,6 +20,9 @@
  *
  * Supports backward differentiation via KKT implicit differentiation
  * and warm starting from a previous solution.
+ *
+ * This file differs from Moreau v0.5.0: it was changed for the R package
+ * 'moreau', which added num_threads().
  */
 
 #pragma once
@@ -128,6 +131,9 @@ public:
     int64_t nnzP() const { return nnzP_; }
     int64_t nnzA() const { return nnzA_; }
     bool enable_grad() const { return enable_grad_; }
+
+    // Number of threads a solve or a backward pass of the batch runs on.
+    unsigned int num_threads() const;
 
 private:
     int64_t n_, m_, batchSize_;

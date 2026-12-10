@@ -30,8 +30,8 @@ of all problems until \code{moreau_setup()} sets others.}
 \item{control}{solver settings, from \code{\link[=moreau_control]{moreau_control()}}.}
 
 \item{b_pattern}{optional logical vector of length \code{m}: which entries of
-\code{b} can be nonzero in some problem. It lets the solver split sparse
-positive semidefinite cones into smaller ones.}
+\code{b} can be nonzero in some problem. It lets the interior point method
+split sparse positive semidefinite cones into smaller ones.}
 
 \item{solver}{a compiled solver.}
 

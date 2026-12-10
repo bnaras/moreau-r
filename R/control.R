@@ -1,8 +1,11 @@
 #' Solver settings
 #'
-#' @param solver the algorithm: `"auto"` or `"ipm"` (interior point method).
-#'   Both select the interior point method, the only algorithm this package
-#'   provides.
+#' @param solver the algorithm: `"auto"`, `"ipm"` or `"active_set"`.
+#'   `"ipm"` is the interior point method, which solves every problem this
+#'   package accepts, and `"auto"` selects it. `"active_set"` is a dual
+#'   active-set method for quadratic programs: problems whose cones are zero
+#'   and nonnegative cones only, without direct cones. It is fast for small
+#'   problems, and it stores `P` and `A` as dense matrices.
 #' @param device where to solve: `"auto"` or `"cpu"`. Both select the CPU,
 #'   the only device this package provides; see [moreau_available_devices()].
 #' @param threads the largest number of threads a solve may use. The default
@@ -17,15 +20,21 @@
 #' @param verbose whether the solver prints its progress.
 #' @param yolo whether to run exactly `yolo_num_iters` iterations with no
 #'   convergence test. Cannot be combined with `enable_grad`, and turns
-#'   `verbose` off.
+#'   `verbose` off. The active-set method has no such mode and ignores it.
 #' @param yolo_num_iters number of iterations when `yolo` is `TRUE`.
 #' @param ipm settings of the interior point method, from
 #'   [moreau_ipm_control()].
+#' @param active_set settings of the active-set method, from
+#'   [moreau_active_set_control()], or `NULL` for its defaults. As in
+#'   Moreau's Python package, the iteration limit of the active-set method
+#'   is `max_iter` when `active_set` is `NULL`, and the `iter_limit` of
+#'   `active_set` otherwise.
 #' @return an object of class `moreau_control`.
 #' @examples
 #' moreau_control(max_iter = 50, ipm = moreau_ipm_control(tol_feas = 1e-6))
+#' moreau_control(solver = "active_set")
 #' @export
-moreau_control <- function(solver = c("auto", "ipm"),
+moreau_control <- function(solver = c("auto", "ipm", "active_set"),
                            device = c("auto", "cpu"),
                            threads = default_threads(),
                            enable_grad = FALSE,
@@ -34,10 +43,9 @@ moreau_control <- function(solver = c("auto", "ipm"),
                            verbose = FALSE,
                            yolo = FALSE,
                            yolo_num_iters = 15L,
-                           ipm = moreau_ipm_control()) {
-  solver <- check_choice(solver, c("auto", "ipm"), "solver",
-    unavailable = c(active_set = "the active-set solver is not part of this package")
-  )
+                           ipm = moreau_ipm_control(),
+                           active_set = NULL) {
+  solver <- check_choice(solver, c("auto", "ipm", "active_set"), "solver")
   device <- check_choice(device, c("auto", "cpu"), "device",
     unavailable = c(cuda = "this package has no CUDA backend")
   )
@@ -50,6 +58,11 @@ moreau_control <- function(solver = c("auto", "ipm"),
   yolo_num_iters <- check_whole(yolo_num_iters, "yolo_num_iters", min = 1)
   if (!inherits(ipm, "moreau_ipm_control")) {
     cli::cli_abort("{.arg ipm} must come from {.fn moreau_ipm_control}.")
+  }
+  if (!is.null(active_set) && !inherits(active_set, "moreau_active_set_control")) {
+    cli::cli_abort(
+      "{.arg active_set} must come from {.fn moreau_active_set_control}, or be {.code NULL}."
+    )
   }
   if (yolo) {
     if (enable_grad) {
@@ -64,8 +77,64 @@ moreau_control <- function(solver = c("auto", "ipm"),
     list(solver = solver, device = device, threads = threads,
          enable_grad = enable_grad, max_iter = max_iter,
          time_limit = time_limit, verbose = verbose, yolo = yolo,
-         yolo_num_iters = yolo_num_iters, ipm = ipm),
+         yolo_num_iters = yolo_num_iters, ipm = ipm, active_set = active_set),
     class = "moreau_control"
+  )
+}
+
+#' Settings of the active-set method
+#'
+#' The active-set method is selected with
+#' `moreau_control(solver = "active_set")`. It solves quadratic programs:
+#' problems whose cones are zero and nonnegative cones only.
+#'
+#' @param primal_tol primal feasibility tolerance.
+#' @param dual_tol dual feasibility tolerance.
+#' @param zero_tol tolerance below which a number counts as zero.
+#' @param pivot_tol pivot tolerance of the factorization.
+#' @param progress_tol smallest progress of the objective that counts as
+#'   progress, used to detect cycling.
+#' @param fval_bound bound on the objective value beyond which the problem
+#'   is declared infeasible.
+#' @param iter_limit maximum number of iterations.
+#' @param cycle_tol number of iterations without progress after which the
+#'   solver stops for cycling.
+#' @param diff_method how the solution is differentiated: `"exact"` or
+#'   `"smoothed"`. The smoothed derivative is continuous where the set of
+#'   active constraints changes.
+#' @param diff_smoothing_mu smoothing parameter of the `"smoothed"` method.
+#' @return an object of class `moreau_active_set_control`.
+#' @examples
+#' moreau_control(solver = "active_set",
+#'                active_set = moreau_active_set_control(primal_tol = 1e-8))
+#' @export
+moreau_active_set_control <- function(primal_tol = 1e-6,
+                                      dual_tol = 1e-12,
+                                      zero_tol = 1e-11,
+                                      pivot_tol = 1e-6,
+                                      progress_tol = 1e-14,
+                                      fval_bound = 1e30,
+                                      iter_limit = 10000L,
+                                      cycle_tol = 10L,
+                                      diff_method = c("exact", "smoothed"),
+                                      diff_smoothing_mu = 1e-4) {
+  if (!is.numeric(fval_bound) || length(fval_bound) != 1L || is.na(fval_bound)) {
+    cli::cli_abort("{.arg fval_bound} must be a single number.")
+  }
+  structure(
+    list(
+      primal_tol = check_positive(primal_tol, "primal_tol"),
+      dual_tol = check_positive(dual_tol, "dual_tol"),
+      zero_tol = check_positive(zero_tol, "zero_tol"),
+      pivot_tol = check_positive(pivot_tol, "pivot_tol"),
+      progress_tol = check_positive(progress_tol, "progress_tol"),
+      fval_bound = as.numeric(fval_bound),
+      iter_limit = check_whole(iter_limit, "iter_limit", min = 1),
+      cycle_tol = check_whole(cycle_tol, "cycle_tol", min = 1),
+      diff_method = check_choice(diff_method, c("exact", "smoothed"), "diff_method"),
+      diff_smoothing_mu = check_positive(diff_smoothing_mu, "diff_smoothing_mu")
+    ),
+    class = "moreau_active_set_control"
   )
 }
 
@@ -220,6 +289,26 @@ control_encode <- function(control) {
     settings = control[c("max_iter", "time_limit", "verbose", "yolo", "yolo_num_iters")],
     ipm = c(ipm, list(max_threads = control$threads))
   )
+}
+
+## The settings the active-set solver takes, as one named list. A setting
+## that is not in the list keeps the default of the C++ solver. As in
+## Moreau's Python package:
+##   - without `active_set` settings the iteration limit is `max_iter`;
+##     with them it is their `iter_limit`
+##   - a finite `time_limit` is passed on; an infinite one leaves the
+##     solver's own default, which is no limit
+control_encode_active_set <- function(control, threads) {
+  settings <- if (is.null(control$active_set)) {
+    list(iter_limit = control$max_iter)
+  } else {
+    unclass(control$active_set)
+  }
+  if (is.finite(control$time_limit)) {
+    settings$time_limit <- control$time_limit
+  }
+  settings$max_threads <- threads
+  settings
 }
 
 ## ---------------------------------------------------------------------------

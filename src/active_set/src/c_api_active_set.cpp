@@ -1,6 +1,10 @@
 /**
  * @file c_api_active_set.cpp
  * @brief C API implementation for the active-set QP solver
+ *
+ * This file differs from Moreau v0.5.0: it was changed for the R package
+ * 'moreau', which added the setting max_threads and
+ * moreau_as_get_num_threads().
  */
 
 #include "moreau/active_set_c_api.h"
@@ -47,6 +51,7 @@ void moreau_as_settings_default(moreau_as_settings_t* settings) {
     settings->cycle_tol = 10;
     settings->diff_method = MOREAU_AS_DIFF_EXACT;
     settings->diff_smoothing_mu = 1e-4;
+    settings->max_threads = 0;
 }
 
 // ============================================================================
@@ -69,6 +74,7 @@ static moreau::ActiveSetSettings to_cpp_settings(const moreau_as_settings_t* s) 
                       ? moreau::ActiveSetDiffMethod::Smoothed
                       : moreau::ActiveSetDiffMethod::Exact;
     cpp.diff_smoothing_mu = s->diff_smoothing_mu;
+    cpp.max_threads = s->max_threads;
     return cpp;
 }
 
@@ -376,6 +382,19 @@ moreau_as_error_t moreau_as_get_dims(
     if (batch_size_out) *batch_size_out = s.batchSize();
     if (nnz_P_out) *nnz_P_out = s.nnzP();
     if (nnz_A_out) *nnz_A_out = s.nnzA();
+    return MOREAU_AS_OK;
+}
+
+moreau_as_error_t moreau_as_get_num_threads(
+    const moreau_as_solver_t* solver,
+    int* num_threads_out
+) {
+    clear_last_error();
+    if (!solver || !num_threads_out) {
+        set_last_error("solver or num_threads_out is NULL");
+        return MOREAU_AS_ERROR_INVALID_ARGUMENT;
+    }
+    *num_threads_out = static_cast<int>(solver->solver.num_threads());
     return MOREAU_AS_OK;
 }
 

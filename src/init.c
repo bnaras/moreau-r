@@ -39,8 +39,43 @@ SEXP handle_result(SEXP res_) {
     return (SEXP)res;
 }
 
+SEXP savvy_moreau_active_set_default_settings__impl(void) {
+    SEXP res = savvy_moreau_active_set_default_settings__ffi();
+    return handle_result(res);
+}
+
 SEXP savvy_moreau_rust_default_settings__impl(void) {
     SEXP res = savvy_moreau_rust_default_settings__ffi();
+    return handle_result(res);
+}
+
+SEXP savvy_MoreauActiveSet_backward__impl(SEXP self__, SEXP c_arg__dx, SEXP c_arg__dz, SEXP c_arg__ds, SEXP c_arg__dz_x) {
+    SEXP res = savvy_MoreauActiveSet_backward__ffi(self__, c_arg__dx, c_arg__dz, c_arg__ds, c_arg__dz_x);
+    return handle_result(res);
+}
+
+SEXP savvy_MoreauActiveSet_new__impl(SEXP c_arg__n, SEXP c_arg__m, SEXP c_arg__batch_size, SEXP c_arg__P_row_offsets, SEXP c_arg__P_col_indices, SEXP c_arg__A_row_offsets, SEXP c_arg__A_col_indices, SEXP c_arg__num_zero, SEXP c_arg__num_nonneg, SEXP c_arg__settings, SEXP c_arg__enable_grad, SEXP c_arg__verbose) {
+    SEXP res = savvy_MoreauActiveSet_new__ffi(c_arg__n, c_arg__m, c_arg__batch_size, c_arg__P_row_offsets, c_arg__P_col_indices, c_arg__A_row_offsets, c_arg__A_col_indices, c_arg__num_zero, c_arg__num_nonneg, c_arg__settings, c_arg__enable_grad, c_arg__verbose);
+    return handle_result(res);
+}
+
+SEXP savvy_MoreauActiveSet_num_threads__impl(SEXP self__) {
+    SEXP res = savvy_MoreauActiveSet_num_threads__ffi(self__);
+    return handle_result(res);
+}
+
+SEXP savvy_MoreauActiveSet_setup__impl(SEXP self__, SEXP c_arg__P_values, SEXP c_arg__A_values, SEXP c_arg__batch_size) {
+    SEXP res = savvy_MoreauActiveSet_setup__ffi(self__, c_arg__P_values, c_arg__A_values, c_arg__batch_size);
+    return handle_result(res);
+}
+
+SEXP savvy_MoreauActiveSet_setup_shared__impl(SEXP self__, SEXP c_arg__P_values, SEXP c_arg__A_values, SEXP c_arg__batch_size) {
+    SEXP res = savvy_MoreauActiveSet_setup_shared__ffi(self__, c_arg__P_values, c_arg__A_values, c_arg__batch_size);
+    return handle_result(res);
+}
+
+SEXP savvy_MoreauActiveSet_solve__impl(SEXP self__, SEXP c_arg__q, SEXP c_arg__b, SEXP c_arg__warm_x, SEXP c_arg__warm_z, SEXP c_arg__warm_s, SEXP c_arg__warm_z_x) {
+    SEXP res = savvy_MoreauActiveSet_solve__ffi(self__, c_arg__q, c_arg__b, c_arg__warm_x, c_arg__warm_z, c_arg__warm_s, c_arg__warm_z_x);
     return handle_result(res);
 }
 
@@ -76,7 +111,14 @@ SEXP savvy_MoreauSolver_solve__impl(SEXP self__, SEXP c_arg__q, SEXP c_arg__b, S
 
 
 static const R_CallMethodDef CallEntries[] = {
+    {"savvy_moreau_active_set_default_settings__impl", (DL_FUNC) &savvy_moreau_active_set_default_settings__impl, 0},
     {"savvy_moreau_rust_default_settings__impl", (DL_FUNC) &savvy_moreau_rust_default_settings__impl, 0},
+    {"savvy_MoreauActiveSet_backward__impl", (DL_FUNC) &savvy_MoreauActiveSet_backward__impl, 5},
+    {"savvy_MoreauActiveSet_new__impl", (DL_FUNC) &savvy_MoreauActiveSet_new__impl, 12},
+    {"savvy_MoreauActiveSet_num_threads__impl", (DL_FUNC) &savvy_MoreauActiveSet_num_threads__impl, 1},
+    {"savvy_MoreauActiveSet_setup__impl", (DL_FUNC) &savvy_MoreauActiveSet_setup__impl, 4},
+    {"savvy_MoreauActiveSet_setup_shared__impl", (DL_FUNC) &savvy_MoreauActiveSet_setup_shared__impl, 4},
+    {"savvy_MoreauActiveSet_solve__impl", (DL_FUNC) &savvy_MoreauActiveSet_solve__impl, 7},
     {"savvy_MoreauSolver_backward__impl", (DL_FUNC) &savvy_MoreauSolver_backward__impl, 5},
     {"savvy_MoreauSolver_new__impl", (DL_FUNC) &savvy_MoreauSolver_new__impl, 21},
     {"savvy_MoreauSolver_num_threads__impl", (DL_FUNC) &savvy_MoreauSolver_num_threads__impl, 1},

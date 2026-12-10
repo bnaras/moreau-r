@@ -5,7 +5,7 @@
 \title{Solver settings}
 \usage{
 moreau_control(
-  solver = c("auto", "ipm"),
+  solver = c("auto", "ipm", "active_set"),
   device = c("auto", "cpu"),
   threads = default_threads(),
   enable_grad = FALSE,
@@ -14,13 +14,17 @@ moreau_control(
   verbose = FALSE,
   yolo = FALSE,
   yolo_num_iters = 15L,
-  ipm = moreau_ipm_control()
+  ipm = moreau_ipm_control(),
+  active_set = NULL
 )
 }
 \arguments{
-\item{solver}{the algorithm: \code{"auto"} or \code{"ipm"} (interior point method).
-Both select the interior point method, the only algorithm this package
-provides.}
+\item{solver}{the algorithm: \code{"auto"}, \code{"ipm"} or \code{"active_set"}.
+\code{"ipm"} is the interior point method, which solves every problem this
+package accepts, and \code{"auto"} selects it. \code{"active_set"} is a dual
+active-set method for quadratic programs: problems whose cones are zero
+and nonnegative cones only, without direct cones. It is fast for small
+problems, and it stores \code{P} and \code{A} as dense matrices.}
 
 \item{device}{where to solve: \code{"auto"} or \code{"cpu"}. Both select the CPU,
 the only device this package provides; see \code{\link[=moreau_available_devices]{moreau_available_devices()}}.}
@@ -42,12 +46,18 @@ solution with respect to the problem data.}
 
 \item{yolo}{whether to run exactly \code{yolo_num_iters} iterations with no
 convergence test. Cannot be combined with \code{enable_grad}, and turns
-\code{verbose} off.}
+\code{verbose} off. The active-set method has no such mode and ignores it.}
 
 \item{yolo_num_iters}{number of iterations when \code{yolo} is \code{TRUE}.}
 
 \item{ipm}{settings of the interior point method, from
 \code{\link[=moreau_ipm_control]{moreau_ipm_control()}}.}
+
+\item{active_set}{settings of the active-set method, from
+\code{\link[=moreau_active_set_control]{moreau_active_set_control()}}, or \code{NULL} for its defaults. As in
+Moreau's Python package, the iteration limit of the active-set method
+is \code{max_iter} when \code{active_set} is \code{NULL}, and the \code{iter_limit} of
+\code{active_set} otherwise.}
 }
 \value{
 an object of class \code{moreau_control}.
@@ -57,4 +67,5 @@ Solver settings
 }
 \examples{
 moreau_control(max_iter = 50, ipm = moreau_ipm_control(tol_feas = 1e-6))
+moreau_control(solver = "active_set")
 }

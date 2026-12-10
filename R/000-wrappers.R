@@ -38,8 +38,76 @@ NULL
 }
 
 
+`moreau_active_set_default_settings` <- function() {
+  .Call(savvy_moreau_active_set_default_settings__impl)
+}
+
+
 `moreau_rust_default_settings` <- function() {
   .Call(savvy_moreau_rust_default_settings__impl)
+}
+
+### wrapper functions for MoreauActiveSet
+
+`MoreauActiveSet_backward` <- function(self) {
+  function(`dx`, `dz`, `ds`, `dz_x` = NULL) {
+    .Call(savvy_MoreauActiveSet_backward__impl, `self`, `dx`, `dz`, `ds`, `dz_x`)
+  }
+}
+
+`MoreauActiveSet_num_threads` <- function(self) {
+  function() {
+    .Call(savvy_MoreauActiveSet_num_threads__impl, `self`)
+  }
+}
+
+`MoreauActiveSet_setup` <- function(self) {
+  function(`P_values`, `A_values`, `batch_size`) {
+    invisible(.Call(savvy_MoreauActiveSet_setup__impl, `self`, `P_values`, `A_values`, `batch_size`))
+  }
+}
+
+`MoreauActiveSet_setup_shared` <- function(self) {
+  function(`P_values`, `A_values`, `batch_size`) {
+    invisible(.Call(savvy_MoreauActiveSet_setup_shared__impl, `self`, `P_values`, `A_values`, `batch_size`))
+  }
+}
+
+`MoreauActiveSet_solve` <- function(self) {
+  function(`q`, `b`, `warm_x` = NULL, `warm_z` = NULL, `warm_s` = NULL, `warm_z_x` = NULL) {
+    .Call(savvy_MoreauActiveSet_solve__impl, `self`, `q`, `b`, `warm_x`, `warm_z`, `warm_s`, `warm_z_x`)
+  }
+}
+
+`.savvy_wrap_MoreauActiveSet` <- function(ptr) {
+  e <- new.env(parent = emptyenv())
+  e$.ptr <- ptr
+  e$`backward` <- `MoreauActiveSet_backward`(ptr)
+  e$`num_threads` <- `MoreauActiveSet_num_threads`(ptr)
+  e$`setup` <- `MoreauActiveSet_setup`(ptr)
+  e$`setup_shared` <- `MoreauActiveSet_setup_shared`(ptr)
+  e$`solve` <- `MoreauActiveSet_solve`(ptr)
+
+  class(e) <- c("moreau::MoreauActiveSet", "MoreauActiveSet", "savvy_moreau__sealed")
+  e
+}
+
+
+
+`MoreauActiveSet` <- new.env(parent = emptyenv())
+
+### associated functions for MoreauActiveSet
+
+`MoreauActiveSet`$`new` <- function(`n`, `m`, `batch_size`, `P_row_offsets`, `P_col_indices`, `A_row_offsets`, `A_col_indices`, `num_zero`, `num_nonneg`, `settings`, `enable_grad`, `verbose`) {
+  .savvy_wrap_MoreauActiveSet(.Call(savvy_MoreauActiveSet_new__impl, `n`, `m`, `batch_size`, `P_row_offsets`, `P_col_indices`, `A_row_offsets`, `A_col_indices`, `num_zero`, `num_nonneg`, `settings`, `enable_grad`, `verbose`))
+}
+
+
+class(`MoreauActiveSet`) <- c("moreau::MoreauActiveSet__bundle", "savvy_moreau__sealed")
+
+#' @export
+`print.moreau::MoreauActiveSet__bundle` <- function(x, ...) {
+  cat('moreau::MoreauActiveSet\n')
 }
 
 ### wrapper functions for MoreauSolver

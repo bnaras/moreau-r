@@ -10,7 +10,21 @@ TARGET_DIR = $(CURDIR)/rust/target
 LIBDIR = $(TARGET_DIR)/$(TARGET)/$(subst dev,debug,$(PROFILE))
 STATLIB = $(LIBDIR)/libmoreau_r.a
 # The solver takes BLAS and LAPACK from R (cargo feature `sdp-r`).
-PKG_LIBS = -L$(LIBDIR) -lmoreau_r -lws2_32 -ladvapi32 -luserenv -lbcrypt -lntdll $(LAPACK_LIBS) $(BLAS_LIBS) $(FLIBS)
+PKG_LIBS = -L$(LIBDIR) -lmoreau_r -lws2_32 -ladvapi32 -luserenv -lbcrypt -lntdll $(LAPACK_LIBS) $(BLAS_LIBS) $(FLIBS) -pthread
+
+# The active-set solver is C++17 and runs a batch on std::thread. R compiles
+# it; the Rust library calls it through the C interface in
+# active_set/include/moreau/active_set_c_api.h.
+CXX_STD = CXX17
+PKG_CPPFLAGS = -Iactive_set/include -pthread
+ACTIVE_SET_OBJECTS = \
+  active_set/src/c_api_active_set.o \
+  active_set/src/solver/active_set/backward.o \
+  active_set/src/solver/active_set/core.o \
+  active_set/src/solver/active_set/factorization.o \
+  active_set/src/solver/active_set/solver.o \
+  active_set/src/solver/active_set/transform.o
+OBJECTS = init.o active_set_print.o $(ACTIVE_SET_OBJECTS)
 
 # At most two cargo jobs unless MOREAU_CARGO_JOBS says otherwise (CRAN policy).
 CARGO_JOBS = @CARGO_JOBS@

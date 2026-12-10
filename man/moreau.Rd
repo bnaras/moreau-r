@@ -40,9 +40,12 @@ after cone in the order of \code{dir_cones}; \code{NULL} for a problem
 without direct cones.}
 \item{\code{status}}{the solver status, a string such as \code{"Solved"},
 \code{"PrimalInfeasible"} or \code{"MaxIterations"}.}
-\item{\code{obj_val}, \code{obj_val_dual}}{the primal and dual objective values.}
+\item{\code{obj_val}, \code{obj_val_dual}}{the primal and dual objective values.
+The active-set method reports one objective value, which is given
+as both.}
 \item{\code{iterations}}{the number of iterations.}
-\item{\code{r_prim}, \code{r_dual}}{the primal and dual residuals.}
+\item{\code{r_prim}, \code{r_dual}}{the primal and dual residuals; \code{NA} for the
+active-set method, which reports none.}
 \item{\code{construction_time}, \code{setup_time}, \code{solve_time}}{times in
 seconds.}
 }
