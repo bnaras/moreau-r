@@ -10,7 +10,10 @@ TARGET_DIR = $(CURDIR)/rust/target
 LIBDIR = $(TARGET_DIR)/$(TARGET)/$(subst dev,debug,$(PROFILE))
 STATLIB = $(LIBDIR)/libmoreau_r.a
 # The solver takes BLAS and LAPACK from R (cargo feature `sdp-r`).
-PKG_LIBS = -L$(LIBDIR) -lmoreau_r -lws2_32 -ladvapi32 -luserenv -lbcrypt -lntdll $(LAPACK_LIBS) $(BLAS_LIBS) $(FLIBS) -pthread
+# -lsynchronization: Rust's standard library imports WaitOnAddress,
+# WakeByAddressSingle and WakeByAddressAll from it (rustc 1.100.1 does; 1.92.0
+# imported them by raw-dylib and needed no import library).
+PKG_LIBS = -L$(LIBDIR) -lmoreau_r -lws2_32 -ladvapi32 -luserenv -lbcrypt -lntdll -lsynchronization $(LAPACK_LIBS) $(BLAS_LIBS) $(FLIBS) -pthread
 
 # The active-set solver is C++17 and runs a batch on std::thread. R compiles
 # it; the Rust library calls it through the C interface in
