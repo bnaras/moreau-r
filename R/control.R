@@ -158,6 +158,10 @@ moreau_active_set_control <- function(primal_tol = 1e-6,
 #'   boundary that is taken; in (0, 1].
 #' @param equilibrate_enable whether the problem data are rescaled before
 #'   the solve.
+#' @param presolve_enable whether constraints with infinite bounds are
+#'   removed before the solve. Passed to the solver as it is; Moreau 0.5.0
+#'   switches presolve off in every solve, so the setting has no effect with
+#'   that version.
 #' @param direct_solve_method linear solver for the KKT system: `"auto"`,
 #'   `"qdldl"`, `"faer-1t"` (single-threaded), `"faer-nt"` (multi-threaded)
 #'   or `"faer"` (the same as `"faer-1t"`).
@@ -189,6 +193,7 @@ moreau_ipm_control <- function(tol_gap_abs = 1e-8,
                                tol_ktratio = 1e-6,
                                max_step_fraction = 0.99,
                                equilibrate_enable = TRUE,
+                               presolve_enable = TRUE,
                                direct_solve_method = c("auto", "qdldl", "faer-1t", "faer-nt", "faer"),
                                reduced_tol_gap_abs = 5e-5,
                                reduced_tol_gap_rel = 5e-5,
@@ -240,6 +245,7 @@ moreau_ipm_control <- function(tol_gap_abs = 1e-8,
       tol_ktratio = check_positive(tol_ktratio, "tol_ktratio"),
       max_step_fraction = max_step_fraction,
       equilibrate_enable = check_flag(equilibrate_enable, "equilibrate_enable"),
+      presolve_enable = check_flag(presolve_enable, "presolve_enable"),
       direct_solve_method = direct_solve_method,
       reduced_tol_gap_abs = check_positive(reduced_tol_gap_abs, "reduced_tol_gap_abs"),
       reduced_tol_gap_rel = check_positive(reduced_tol_gap_rel, "reduced_tol_gap_rel"),

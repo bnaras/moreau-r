@@ -66,6 +66,19 @@ expect_error(moreau_ipm_control(max_step_fraction = 1.5), "at most 1")
 expect_error(moreau_ipm_control(direct_solve_method = "cudss"), "only on CUDA")
 expect_error(moreau_ipm_control(diff_method = "fast"), "must be one of")
 
+## presolve_enable is a flag, and it is sent to the solver. Moreau 0.5.0
+## switches presolve off in every solve, so both values give the same solve.
+expect_error(moreau_ipm_control(presolve_enable = NA), "TRUE")
+expect_false(moreau_ipm_control(presolve_enable = FALSE)$presolve_enable)
+no_presolve <- moreau_control(ipm = moreau_ipm_control(presolve_enable = FALSE))
+expect_false(moreau:::control_encode(no_presolve)$ipm$presolve_enable)
+lp <- list(q = c(-1, -1), A = rbind(c(1, 2), c(3, 1), c(-1, 0), c(0, -1)),
+           b = c(4, 6, 0, 0), cones = moreau_cones(nonneg = 4))
+with_presolve <- moreau(NULL, lp$q, lp$A, lp$b, lp$cones)
+without_presolve <- moreau(NULL, lp$q, lp$A, lp$b, lp$cones, control = no_presolve)
+expect_identical(without_presolve$status, "Solved")
+expect_identical(without_presolve$x, with_presolve$x)
+
 expect_identical(moreau_available_devices(), "cpu")
 expect_identical(moreau_control(threads = 3)$threads, 3L)
 expect_false(moreau_control(yolo = TRUE, verbose = TRUE)$verbose)

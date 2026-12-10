@@ -347,6 +347,7 @@ fn build_settings(top: &ListSexp, ipm: &ListSexp) -> savvy::Result<DefaultSettin
             "reduced_tol_ktratio" => s.ipm.reduced_tol_ktratio = scalar_f64(value, name)?,
             "max_step_fraction" => s.ipm.max_step_fraction = scalar_f64(value, name)?,
             "equilibrate_enable" => s.ipm.equilibrate_enable = scalar_bool(value, name)?,
+            "presolve_enable" => s.ipm.presolve_enable = scalar_bool(value, name)?,
             "direct_solve_method" => s.ipm.direct_solve_method = scalar_string(value, name)?,
             "max_threads" => s.ipm.max_threads = scalar_u32(value, name)?,
             "diff_method" => {
@@ -404,7 +405,7 @@ fn moreau_rust_default_settings() -> savvy::Result<Sexp> {
     top.set_name_and_value(4, "yolo_num_iters", int1(s.yolo_num_iters)?)?;
 
     let i = &s.ipm;
-    let mut ipm = OwnedListSexp::new(21, true)?;
+    let mut ipm = OwnedListSexp::new(22, true)?;
     ipm.set_name_and_value(0, "tol_gap_abs", real1(i.tol_gap_abs)?)?;
     ipm.set_name_and_value(1, "tol_gap_rel", real1(i.tol_gap_rel)?)?;
     ipm.set_name_and_value(2, "tol_feas", real1(i.tol_feas)?)?;
@@ -449,6 +450,11 @@ fn moreau_rust_default_settings() -> savvy::Result<Sexp> {
         20,
         "chordal_decomposition_merge_method",
         OwnedStringSexp::try_from_scalar(&i.chordal_decomposition_merge_method)?,
+    )?;
+    ipm.set_name_and_value(
+        21,
+        "presolve_enable",
+        OwnedLogicalSexp::try_from_scalar(i.presolve_enable)?,
     )?;
 
     let mut out = OwnedListSexp::new(2, true)?;

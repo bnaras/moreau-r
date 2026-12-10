@@ -13,6 +13,7 @@ moreau_ipm_control(
   tol_ktratio = 1e-06,
   max_step_fraction = 0.99,
   equilibrate_enable = TRUE,
+  presolve_enable = TRUE,
   direct_solve_method = c("auto", "qdldl", "faer-1t", "faer-nt", "faer"),
   reduced_tol_gap_abs = 5e-05,
   reduced_tol_gap_rel = 5e-05,
@@ -45,6 +46,11 @@ boundary that is taken; in (0, 1].}
 
 \item{equilibrate_enable}{whether the problem data are rescaled before
 the solve.}
+
+\item{presolve_enable}{whether constraints with infinite bounds are
+removed before the solve. Passed to the solver as it is; Moreau 0.5.0
+switches presolve off in every solve, so the setting has no effect with
+that version.}
 
 \item{direct_solve_method}{linear solver for the KKT system: \code{"auto"},
 \code{"qdldl"}, \code{"faer-1t"} (single-threaded), \code{"faer-nt"} (multi-threaded)
