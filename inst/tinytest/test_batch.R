@@ -70,6 +70,51 @@ expect_identical(colnames(pat$A), c("row", "col"))
 expect_identical(A[pat$A], c(1, 1, 1, 1))
 expect_identical(moreau_pattern(moreau_solver(P, q, A, b, cones)), pat)
 
+## --- Matrices from pattern values ----------------------------------------------------
+## The values of a matrix, in the order of the pattern, give the matrix back.
+expect_identical(moreau_as_matrix(solver, A[pat$A]), A)
+expect_identical(moreau_as_matrix(solver, P[pat$P], "P"), P)
+## Zero outside the pattern.
+expect_identical(moreau_as_matrix(solver, c(1, 2, 3, 4)), rbind(c(1, 2), c(3, 0), c(0, 4)))
+## One matrix per problem.
+mats <- moreau_as_matrix(solver, cbind(c(1, 2, 3, 4), c(5, 6, 7, 8)))
+expect_identical(length(mats), 2L)
+expect_identical(mats[[1]], rbind(c(1, 2), c(3, 0), c(0, 4)))
+expect_identical(mats[[2]], rbind(c(5, 6), c(7, 0), c(0, 8)))
+## No quadratic term: P has no entries.
+no_P <- moreau_compiled_solver(A = A, cones = cones)
+expect_identical(moreau_as_matrix(no_P, numeric(0), "P"), matrix(0, 2, 2))
+
+if (requireNamespace("Matrix", quietly = TRUE)) {
+  S <- moreau_as_matrix(solver, c(1, 2, 3, 4), sparse = TRUE)
+  expect_true(inherits(S, "sparseMatrix"))
+  expect_identical(unname(as.matrix(S)), rbind(c(1, 2), c(3, 0), c(0, 4)))
+  ## A zero at an entry of the pattern stays a stored entry.
+  expect_identical(length(moreau_as_matrix(solver, c(1, 0, 3, 4), sparse = TRUE)@x), 4L)
+
+  ## The default follows the matrices the solver was created with.
+  M <- Matrix::sparseMatrix(i = c(1, 1, 2, 3), j = c(1, 2, 1, 2), x = c(1, 2, 3, 4))
+  from_sparse <- moreau_compiled_solver(
+    Matrix::sparseMatrix(i = 1:2, j = 1:2, x = c(1, 1)), M, cones
+  )
+  expect_true(inherits(moreau_as_matrix(from_sparse, c(1, 2, 3, 4)), "sparseMatrix"))
+  expect_true(inherits(moreau_as_matrix(from_sparse, c(1, 1), "P"), "sparseMatrix"))
+  expect_true(is.matrix(moreau_as_matrix(from_sparse, c(1, 2, 3, 4), sparse = FALSE)))
+  ## The order of the pattern is by row; the x slot of M is by column.
+  M_values <- M[moreau_pattern(from_sparse)$A]
+  expect_identical(M_values, c(1, 2, 3, 4))
+  expect_identical(M@x, c(1, 3, 2, 4))
+  expect_identical(unname(as.matrix(moreau_as_matrix(from_sparse, M_values))),
+                   unname(as.matrix(M)))
+}
+
+expect_error(moreau_as_matrix(solver, 1:3), "4 entries")
+expect_error(moreau_as_matrix(solver, matrix(1, 3, 2)), "3 rows")
+expect_error(moreau_as_matrix(solver, 1:4, "P"), "2 entries")
+expect_error(moreau_as_matrix(solver, letters[1:4]), "numeric")
+expect_error(moreau_as_matrix(solver, 1:4, sparse = NA), "sparse")
+expect_error(moreau_as_matrix(1, 1:4), "moreau_solver")
+
 ## --- Four problems with their own values of P and A ----------------------------------
 P_values <- cbind(c(1, 1), c(2, 1), c(1, 3), c(0.5, 0.5))
 A_values <- cbind(c(1, 1, 1, 1), c(1, 2, 1, 1), c(2, 1, 1, 1), c(1, 1, 1, 2))

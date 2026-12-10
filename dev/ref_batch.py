@@ -216,6 +216,19 @@ solver = moreau.Solver(
 sol = solver.solve()
 add("grad_eq", single_fields(solver, sol) + grad_fields(solver.backward(np.array([1.0, 0.0]))))
 
+# The same with entries of P off the diagonal: an entry and its mirror image
+# are two values of the pattern, and each has a gradient.
+solver = moreau.Solver(
+    sparse.csr_array(np.array([[2.0, 0.5], [0.5, 1.0]])),
+    QP_Q,
+    sparse.csr_array(np.array([[1.0, 1.0]])),
+    np.array([1.0]),
+    Cones(num_zero_cones=1),
+    settings(enable_grad=True),
+)
+sol = solver.solve()
+add("grad_offdiag", single_fields(solver, sol) + grad_fields(solver.backward(np.array([1.0, 0.0]))))
+
 DXS = np.array([[1.0, 0.0], [0.0, 1.0], [1.0, 1.0], [0.5, -0.5]])
 solver, P_vals, A_vals = compiled(QP_P, QP_A, QP_CONES, settings(batch_size=4, enable_grad=True))
 solver.setup(P_vals, A_vals)

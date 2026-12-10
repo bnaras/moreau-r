@@ -2,29 +2,55 @@
 % Please edit documentation in R/solver.R
 \name{moreau_pattern}
 \alias{moreau_pattern}
-\title{The sparsity patterns of a solver}
+\alias{moreau_as_matrix}
+\title{The sparsity patterns of a solver, and matrices from pattern values}
 \usage{
 moreau_pattern(solver)
+
+moreau_as_matrix(solver, values, which = c("A", "P"), sparse = NULL)
 }
 \arguments{
 \item{solver}{a solver object from \code{\link[=moreau_solver]{moreau_solver()}} or
 \code{\link[=moreau_compiled_solver]{moreau_compiled_solver()}}.}
+
+\item{values}{values in the order of the pattern: a vector with one entry
+per pattern entry, or a matrix with one problem per column.}
+
+\item{which}{the matrix the values belong to, \code{"A"} or \code{"P"}.}
+
+\item{sparse}{whether to return sparse matrices of package \pkg{Matrix}
+instead of ordinary ones. The default follows the matrix that the solver
+was created with.}
 }
 \value{
-a list with elements \code{P} and \code{A}: integer matrices with columns
-\code{row} and \code{col}, one row per entry of the sparsity pattern, ordered row
-by row and within a row by column.
+\code{moreau_pattern()} returns a list with elements \code{P} and \code{A}:
+integer matrices with columns \code{row} and \code{col}, one row per entry of the
+sparsity pattern.
+
+\code{moreau_as_matrix()} returns the matrix that holds \code{values} at the
+entries of the pattern and zero elsewhere, or for a matrix of \code{values} a
+list of such matrices, one per problem.
 }
 \description{
 The values of \code{P} and \code{A} that \code{\link[=moreau_setup]{moreau_setup()}} takes and the gradients
-\code{dP_values} and \code{dA_values} that \code{\link[=moreau_backward]{moreau_backward()}} returns are ordered
-as the rows of these matrices.
+\code{dP_values} and \code{dA_values} that \code{\link[=moreau_backward]{moreau_backward()}} returns have one
+entry per entry of the sparsity pattern, ordered row by row and within a
+row by column. This is not the order of the \code{x} slot of a sparse
+\pkg{Matrix} object, which goes column by column.
+}
+\details{
+\code{moreau_pattern()} gives the row and column of every value, and
+\code{moreau_as_matrix()} puts such values back into a matrix.
+
+An entry of \code{P} off the diagonal and its mirror image are two entries of
+the pattern. Each has its own value and its own gradient.
 }
 \examples{
 A <- rbind(c(1, 1), c(1, 0), c(0, 1))
 solver <- moreau_compiled_solver(diag(2), A, moreau_cones(zero = 1, nonneg = 2))
 pat <- moreau_pattern(solver)
 pat$A
-## The values of A in that order
+## The values of A in that order, and back
 A[pat$A]
+moreau_as_matrix(solver, A[pat$A])
 }

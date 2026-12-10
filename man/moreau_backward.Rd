@@ -23,8 +23,9 @@ cones, of the shape of \code{z_x}; \code{NULL} stands for zero.}
 a list with elements \code{dP_values}, \code{dq}, \code{dA_values} and \code{db}, the
 gradients with respect to the values of \code{P}, to \code{q}, to the values of
 \code{A} and to \code{b}. \code{dP_values} and \code{dA_values} have one entry per entry of
-the sparsity patterns, in the order of \code{\link[=moreau_pattern]{moreau_pattern()}}. For a
-compiled solver all four are matrices with one problem per column.
+the sparsity patterns, in the order of \code{\link[=moreau_pattern]{moreau_pattern()}};
+\code{\link[=moreau_as_matrix]{moreau_as_matrix()}} turns them into matrices. For a compiled solver all
+four are matrices with one problem per column.
 }
 \description{
 Given the gradient of a scalar loss with respect to the solution of the
@@ -47,7 +48,6 @@ sol <- moreau_solve(solver)
 g <- moreau_backward(solver, dx = c(1, 0))
 g$dq
 ## The gradient with respect to A, as a matrix
-dA <- A * 0
-dA[moreau_pattern(solver)$A] <- g$dA_values
-dA
+moreau_as_matrix(solver, g$dA_values)
+moreau_as_matrix(solver, g$dP_values, "P")
 }

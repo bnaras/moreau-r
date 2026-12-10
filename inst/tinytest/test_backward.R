@@ -51,9 +51,19 @@ check("grad_eq", sol, g)
 expect_equal(g$dq, c(-0.5, 0.5), tolerance = 1e-8)
 expect_equal(g$db, 0.5, tolerance = 1e-8)
 ## The gradient with respect to A, as a matrix.
-dA <- A_eq * 0
-dA[moreau_pattern(solver)$A] <- g$dA_values
-expect_identical(dim(dA), c(1L, 2L))
+expect_identical(moreau_as_matrix(solver, g$dA_values), rbind(g$dA_values))
+
+## The same with entries of P off the diagonal. With P12 and P21 taken as two
+## separate values, x1 = N / D where N = P22 - (P12 + P21) / 2 - q1 + q2 and
+## D = P11 - P12 - P21 + P22: here N = -0.5 and D = 2.
+P_off <- rbind(c(2, 0.5), c(0.5, 1))
+solver <- moreau_solver(P_off, q, A_eq, 1, moreau_cones(zero = 1), control = grad)
+sol <- moreau_solve(solver)
+g <- moreau_backward(solver, dx = c(1, 0))
+check("grad_offdiag", sol, g)
+dP <- moreau_as_matrix(solver, g$dP_values, "P")
+## An entry and its mirror image each get the derivative: -1/(2D) + N/D^2.
+expect_equal(dP, rbind(c(0.125, -0.375), c(-0.375, 0.625)), tolerance = 1e-8)
 
 ## --- A batch ---------------------------------------------------------------------------
 qs <- cbind(c(2, 1), c(0, 1), c(-1, 1), c(1, -3))

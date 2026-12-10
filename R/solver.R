@@ -257,28 +257,91 @@ moreau_setup <- function(solver, P_values = NULL, A_values = NULL) {
   invisible(solver)
 }
 
-#' The sparsity patterns of a solver
+#' The sparsity patterns of a solver, and matrices from pattern values
 #'
 #' The values of `P` and `A` that [moreau_setup()] takes and the gradients
-#' `dP_values` and `dA_values` that [moreau_backward()] returns are ordered
-#' as the rows of these matrices.
+#' `dP_values` and `dA_values` that [moreau_backward()] returns have one
+#' entry per entry of the sparsity pattern, ordered row by row and within a
+#' row by column. This is not the order of the `x` slot of a sparse
+#' \pkg{Matrix} object, which goes column by column.
+#'
+#' `moreau_pattern()` gives the row and column of every value, and
+#' `moreau_as_matrix()` puts such values back into a matrix.
+#'
+#' An entry of `P` off the diagonal and its mirror image are two entries of
+#' the pattern. Each has its own value and its own gradient.
 #'
 #' @param solver a solver object from [moreau_solver()] or
 #'   [moreau_compiled_solver()].
-#' @return a list with elements `P` and `A`: integer matrices with columns
-#'   `row` and `col`, one row per entry of the sparsity pattern, ordered row
-#'   by row and within a row by column.
+#' @param values values in the order of the pattern: a vector with one entry
+#'   per pattern entry, or a matrix with one problem per column.
+#' @param which the matrix the values belong to, `"A"` or `"P"`.
+#' @param sparse whether to return sparse matrices of package \pkg{Matrix}
+#'   instead of ordinary ones. The default follows the matrix that the solver
+#'   was created with.
+#' @return `moreau_pattern()` returns a list with elements `P` and `A`:
+#'   integer matrices with columns `row` and `col`, one row per entry of the
+#'   sparsity pattern.
+#'
+#'   `moreau_as_matrix()` returns the matrix that holds `values` at the
+#'   entries of the pattern and zero elsewhere, or for a matrix of `values` a
+#'   list of such matrices, one per problem.
 #' @examples
 #' A <- rbind(c(1, 1), c(1, 0), c(0, 1))
 #' solver <- moreau_compiled_solver(diag(2), A, moreau_cones(zero = 1, nonneg = 2))
 #' pat <- moreau_pattern(solver)
 #' pat$A
-#' ## The values of A in that order
+#' ## The values of A in that order, and back
 #' A[pat$A]
+#' moreau_as_matrix(solver, A[pat$A])
 #' @export
 moreau_pattern <- function(solver) {
   check_solver(solver)
   list(P = csr_index(solver$P_csr), A = csr_index(solver$A_csr))
+}
+
+#' @rdname moreau_pattern
+#' @export
+moreau_as_matrix <- function(solver, values, which = c("A", "P"), sparse = NULL) {
+  check_solver(solver)
+  which <- match.arg(which)
+  csr <- if (which == "A") solver$A_csr else solver$P_csr
+  nnz <- length(csr$x)
+  if (is.null(sparse)) {
+    sparse <- solver$sparse[[which]]
+  } else if (!is.logical(sparse) || length(sparse) != 1L || is.na(sparse)) {
+    cli::cli_abort("{.arg sparse} must be {.code TRUE}, {.code FALSE} or {.code NULL}.")
+  }
+  if (sparse && !requireNamespace("Matrix", quietly = TRUE)) {
+    cli::cli_abort("{.code sparse = TRUE} needs package {.pkg Matrix}, which is not installed.")
+  }
+  if (!is.numeric(values)) {
+    cli::cli_abort("{.arg values} must be numeric.")
+  }
+  per_problem <- is.matrix(values)
+  got <- if (per_problem) nrow(values) else length(values)
+  if (got != nnz) {
+    cli::cli_abort(
+      "The pattern of {.arg {which}} has {nnz} entr{?y/ies}, but {.arg values} has {got}{if (per_problem) ' rows'}."
+    )
+  }
+
+  idx <- csr_index(csr)
+  build <- function(v) {
+    if (sparse) {
+      Matrix::sparseMatrix(i = idx[, "row"], j = idx[, "col"], x = as.numeric(v),
+                           dims = csr$dim)
+    } else {
+      out <- matrix(0, csr$dim[1L], csr$dim[2L])
+      out[idx] <- v
+      out
+    }
+  }
+  if (per_problem) {
+    lapply(seq_len(ncol(values)), function(k) build(values[, k]))
+  } else {
+    build(values)
+  }
 }
 
 #' Solve the problems held by a solver object
@@ -368,8 +431,9 @@ moreau_solve.moreau_compiled_solver <- function(solver, q, b, warm_start = NULL,
 #' @return a list with elements `dP_values`, `dq`, `dA_values` and `db`, the
 #'   gradients with respect to the values of `P`, to `q`, to the values of
 #'   `A` and to `b`. `dP_values` and `dA_values` have one entry per entry of
-#'   the sparsity patterns, in the order of [moreau_pattern()]. For a
-#'   compiled solver all four are matrices with one problem per column.
+#'   the sparsity patterns, in the order of [moreau_pattern()];
+#'   [moreau_as_matrix()] turns them into matrices. For a compiled solver all
+#'   four are matrices with one problem per column.
 #' @examples
 #' ## minimize (x1^2 + x2^2) / 2 + q' x  subject to x1 + x2 = 1
 #' A <- rbind(c(1, 1))
@@ -380,9 +444,8 @@ moreau_solve.moreau_compiled_solver <- function(solver, q, b, warm_start = NULL,
 #' g <- moreau_backward(solver, dx = c(1, 0))
 #' g$dq
 #' ## The gradient with respect to A, as a matrix
-#' dA <- A * 0
-#' dA[moreau_pattern(solver)$A] <- g$dA_values
-#' dA
+#' moreau_as_matrix(solver, g$dA_values)
+#' moreau_as_matrix(solver, g$dP_values, "P")
 #' @export
 moreau_backward <- function(solver, dx, dz = NULL, ds = NULL, dz_x = NULL) {
   check_solver(solver)
@@ -547,6 +610,7 @@ new_solver <- function(P, A, n, m, cones, control, num_threads, b_pattern) {
   solver$P_csr <- P_csr
   solver$A_csr <- A_csr
   solver$P_transpose <- P_transpose
+  solver$sparse <- list(P = is_Matrix(P), A = is_Matrix(A))
   solver$cones <- cones
   solver$control <- control
   solver$last_status <- NULL
