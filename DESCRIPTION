@@ -17,6 +17,8 @@ Authors@R: c(
            comment = "Author of 'diffqcp', from which the differentiation pass is derived"),
     person("Daniel", "Arnström", role = c("ctb", "cph"),
            comment = "Author of 'DAQP', from which the active-set solver is derived"),
+    person("Hiroaki", "Yutani", role = c("ctb"),
+           comment = "For vendoring/Makefile hints/R scripts for generating crate authors/licenses"),
     person(given = "The authors of the dependency Rust crates", role = c("ctb"),
            comment = "see inst/AUTHORS file for details"))
 Description: An interface to the 'Moreau' solver for convex conic
