@@ -190,6 +190,25 @@ expect_warning(
 check("warm_retry_batch", mix_retried)
 expect_true(mix_retried$iterations[1] < mix_cold$iterations[1])
 expect_identical(mix_retried$x[, 2], mix_cold$x[, 2])
+## One problem is repeated: the warning is in the singular.
+expect_warning(
+  moreau_solve(mix_solver, mix_q, mix_b, warm_start = mix_cold),
+  "for\\s+problem\\s+2;\\s+solving\\s+it\\s+again"
+)
+
+## The values of a warm start are not checked. With NaN in z the solver ends
+## with a numerical error, and the problems concerned are solved again: here
+## two of four, which the warning names in the plural.
+nan4 <- list(x = cold4$x, z = cold4$z, s = cold4$s)
+nan4$z[, c(1, 3)] <- NaN
+expect_warning(
+  nan_retried <- moreau_solve(solver, qs, bs, warm_start = nan4),
+  "NumericalError.*for\\s+problems\\s+1\\s+and\\s+3;\\s+solving\\s+them\\s+again"
+)
+expect_identical(nan_retried$status, cold4$status)
+expect_identical(nan_retried$x[, c(1, 3)], cold4$x[, c(1, 3)])
+expect_identical(nan_retried$x[, c(2, 4)], warm4$x[, c(2, 4)])
+expect_identical(nan_retried$iterations, ifelse(1:4 %in% c(1, 3), cold4$iterations, warm4$iterations))
 
 ## --- An infinite right-hand side ---------------------------------------------------------
 ## minimize -x1 - x2  s.t. x1 + 2 x2 <= 4, 3 x1 + x2 <= Inf, x >= 0:

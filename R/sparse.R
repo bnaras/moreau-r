@@ -13,6 +13,21 @@ check_matrix_arg <- function(x, arg) {
     if (!requireNamespace("Matrix", quietly = TRUE)) {
       cli::cli_abort("{.arg {arg}} is a {.pkg Matrix} object, but package {.pkg Matrix} is not installed.")
     }
+    ## Slots set by hand can break the structure, and a broken structure can
+    ## end the R session inside package Matrix.
+    problem <- tryCatch(
+      {
+        methods::validObject(x)
+        NULL
+      },
+      error = function(e) conditionMessage(e)
+    )
+    if (!is.null(problem)) {
+      cli::cli_abort(c(
+        "{.arg {arg}} is not a valid {.pkg Matrix} object.",
+        x = "{problem}"
+      ))
+    }
     return(invisible(x))
   }
   if (!is.matrix(x) || !is.numeric(x)) {

@@ -117,9 +117,9 @@ moreau_solver <- function(P = NULL, q, A, b, cones, control = moreau_control()) 
     ## cones.
     b_pattern = if (length(cones$dir_cones) == 0L) b != 0
   )
-  started <- proc.time()[["elapsed"]]
+  started <- moreau_clock()
   solver$ptr$setup(solver$P_csr$x, solver$A_csr$x, 1L)
-  solver$setup_time <- proc.time()[["elapsed"]] - started
+  solver$setup_time <- moreau_clock() - started
   solver$batch_size <- 1L
   solver$q <- q
   solver$b <- b
@@ -247,7 +247,7 @@ moreau_setup <- function(solver, P_values = NULL, A_values = NULL) {
     }
   }
 
-  started <- proc.time()[["elapsed"]]
+  started <- moreau_clock()
   if (is.matrix(P_values) || is.matrix(A_values)) {
     ## Values per problem: a shared vector is repeated for every problem.
     if (!is.matrix(P_values)) P_values <- rep.int(P_values, batch)
@@ -256,7 +256,7 @@ moreau_setup <- function(solver, P_values = NULL, A_values = NULL) {
   } else {
     solver$ptr$setup_shared(P_values, A_values, batch)
   }
-  solver$setup_time <- proc.time()[["elapsed"]] - started
+  solver$setup_time <- moreau_clock() - started
   ## A solve made before this setup is no longer the one to differentiate.
   solver$last_status <- NULL
   invisible(solver)
@@ -616,7 +616,7 @@ new_solver <- function(P, A, n, m, cones, control, batch_size, num_threads, b_pa
     )
   }
 
-  started <- proc.time()[["elapsed"]]
+  started <- moreau_clock()
   if (control$solver == "active_set") {
     dense_bytes <- 8 * (n * n + m * n)
     if (dense_bytes > ACTIVE_SET_DENSE_WARN_BYTES) {
@@ -657,7 +657,7 @@ new_solver <- function(P, A, n, m, cones, control, batch_size, num_threads, b_pa
 
   solver <- new.env(parent = emptyenv())
   solver$ptr <- ptr
-  solver$construction_time <- proc.time()[["elapsed"]] - started
+  solver$construction_time <- moreau_clock() - started
   solver$n <- n
   solver$m <- m
   solver$xn <- cones_num_direct(cones)
@@ -690,8 +690,10 @@ solve_with_retry <- function(solver, q, b, warm_start) {
           "The warm-started solve ended with status {.val {statuses}}; solving again without the warm start."
         )
       } else {
+        ## As text: cli takes a number in braces for a quantity.
+        problems <- as.character(failed)
         cli::cli_warn(
-          "The warm-started solve ended with status {.val {statuses}} for {cli::qty(length(failed))}problem{?s} {failed}; solving {?it/them} again without the warm start."
+          "The warm-started solve ended with status {.val {statuses}} for {cli::qty(problems)}problem{?s} {problems}; solving {?it/them} again without the warm start."
         )
       }
       cold <- shape_solution(solver$ptr$solve(q, b), solver)
@@ -742,20 +744,24 @@ check_warm_start <- function(warm_start, solver) {
     )
   }
   batch <- solver$batch_size
+  ## A warm start is a guess, so its values are not checked: the solver ends
+  ## a bad one with a numerical error, and the problem is solved again
+  ## without it.
   out <- list(
-    x = check_batch(warm_start$x, solver$n, batch, "warm_start$x", allow_inf = FALSE),
-    z = check_batch(warm_start$z, solver$m, batch, "warm_start$z", allow_inf = FALSE),
-    s = check_batch(warm_start$s, solver$m, batch, "warm_start$s", allow_inf = FALSE)
+    x = check_batch(warm_start$x, solver$n, batch, "warm_start$x", values = FALSE),
+    z = check_batch(warm_start$z, solver$m, batch, "warm_start$z", values = FALSE),
+    s = check_batch(warm_start$s, solver$m, batch, "warm_start$s", values = FALSE)
   )
   if (solver$xn > 0L && length(warm_start$z_x) > 0L) {
-    out$z_x <- check_batch(warm_start$z_x, solver$xn, batch, "warm_start$z_x", allow_inf = FALSE)
+    out$z_x <- check_batch(warm_start$z_x, solver$xn, batch, "warm_start$z_x", values = FALSE)
   }
   out
 }
 
 ## A batched quantity as a double matrix with `nrow` rows and one problem per
-## column. A vector is taken as one problem.
-check_batch <- function(x, nrow, batch, arg, allow_inf) {
+## column. A vector is taken as one problem. With `values = FALSE` only the
+## type and the shape are checked.
+check_batch <- function(x, nrow, batch, arg, allow_inf = FALSE, values = TRUE) {
   if (!is.numeric(x) || length(dim(x)) > 2L) {
     cli::cli_abort("{.arg {arg}} must be a numeric vector or matrix.", call = parent.frame())
   }
@@ -773,11 +779,13 @@ check_batch <- function(x, nrow, batch, arg, allow_inf) {
     )
   }
   storage.mode(x) <- "double"
-  if (anyNA(x)) {
-    cli::cli_abort("{.arg {arg}} must not contain missing values.", call = parent.frame())
-  }
-  if (!allow_inf && any(is.infinite(x))) {
-    cli::cli_abort("{.arg {arg}} must not contain infinite values.", call = parent.frame())
+  if (values) {
+    if (anyNA(x)) {
+      cli::cli_abort("{.arg {arg}} must not contain missing values.", call = parent.frame())
+    }
+    if (!allow_inf && any(is.infinite(x))) {
+      cli::cli_abort("{.arg {arg}} must not contain infinite values.", call = parent.frame())
+    }
   }
   attributes(x) <- list(dim = dim(x))
   x

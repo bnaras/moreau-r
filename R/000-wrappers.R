@@ -43,6 +43,11 @@ NULL
 }
 
 
+`moreau_clock` <- function() {
+  .Call(savvy_moreau_clock__impl)
+}
+
+
 `moreau_rust_default_settings` <- function() {
   .Call(savvy_moreau_rust_default_settings__impl)
 }

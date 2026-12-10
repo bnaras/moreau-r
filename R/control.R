@@ -45,6 +45,10 @@ moreau_control <- function(solver = c("auto", "ipm", "active_set"),
                            yolo_num_iters = 15L,
                            ipm = moreau_ipm_control(),
                            active_set = NULL) {
+  ## As in Moreau's Python package, the case of `solver` does not matter.
+  if (is.character(solver)) {
+    solver <- tolower(solver)
+  }
   solver <- check_choice(solver, c("auto", "ipm", "active_set"), "solver")
   device <- check_choice(device, c("auto", "cpu"), "device",
     unavailable = c(cuda = "this package has no CUDA backend")

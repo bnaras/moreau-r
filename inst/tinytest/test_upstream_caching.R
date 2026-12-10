@@ -12,7 +12,8 @@
 ##   interface.
 ## - TestCompiledSolverCaching::test_repeated_solves_reuse_setup: it wraps the
 ##   Python backend object (solver._impl) in a mock to count its setup and
-##   solve calls.
+##   solve calls. It is adapted in test_upstream_backend_mock.R, with a mock
+##   of this package's backend object.
 
 source("upstream_helpers.R", local = TRUE)
 

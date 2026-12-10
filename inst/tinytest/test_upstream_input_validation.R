@@ -6,14 +6,12 @@
 ## Differences of the interface, not of the tests: the matrices are ordinary
 ## R matrices; the Python compiled solver is made from sparsity patterns and
 ## here from matrices, whose entries give the pattern; an error is matched
-## against the message of this package (or of R, for a misspelled argument).
+## against the message of this package (or of R, for a misspelled argument);
+## and the malformed sparse matrix of test_solver_rejects_malformed_csr,
+## whose arrays are set past the checks of its constructor, is an object of
+## package Matrix whose slots are set past its validity check.
 ##
 ## Not ported:
-## - test_solver_rejects_malformed_csr: a sparse matrix whose arrays were set
-##   past the checks of its constructor. The counterpart here is an object of
-##   package Matrix whose slots were set past its validity check. This
-##   package does not check such an object: two of the three cases end the R
-##   process inside package Matrix, so the test cannot be in this file.
 ## - test_solver_rejects_duplicate_entries: a valid object of package Matrix
 ##   holds an entry twice only in triplet form, and Matrix adds such entries
 ##   up, so there is nothing to reject here.
@@ -68,6 +66,37 @@ for (solver in SOLVERS) {
 ## Inf on a nonnegative row is an absent bound, handled by the solver.
 solver <- make_solver(b = c(1, Inf, 0.7), solver = "ipm")
 expect_identical(moreau_solve(solver)$status, "Solved")
+
+## --- Malformed sparse structure ---------------------------------------------
+
+## The cases of MALFORMED_A: values, column indices and row offsets, from 0.
+MALFORMED_A <- list(
+  non_monotone_indptr = list(c(1, 1, 1), c(0L, 1L, 0L), c(0L, 2L, 1L, 3L)),
+  column_out_of_range = list(c(1, 1, 1), c(0L, 7L, 0L), c(0L, 1L, 2L, 3L)),
+  negative_column = list(c(1, 1, 1), c(0L, -1L, 0L), c(0L, 1L, 2L, 3L))
+)
+
+if (requireNamespace("Matrix", quietly = TRUE)) {
+  ## A sparse matrix in row form whose slots are set past the validity check
+  ## of package Matrix, as a caller could.
+  raw_csr <- function(data, indices, indptr, shape) {
+    matrix <- methods::as(Matrix::Matrix(0, shape[1], shape[2], sparse = TRUE), "RsparseMatrix")
+    matrix@x <- data
+    matrix@j <- indices
+    matrix@p <- indptr
+    matrix
+  }
+
+  ## @moreau test_input_validation.py::test_solver_rejects_malformed_csr
+  for (solver in SOLVERS) {
+    for (case in names(MALFORMED_A)) {
+      bad <- do.call(raw_csr, c(unname(MALFORMED_A[[case]]), list(shape = c(3, 2))))
+      expect_error(make_solver(A_ = bad, solver = solver),
+                   "A.*is not a valid",
+                   info = paste(case, solver))
+    }
+  }
+}
 
 ## @moreau test_input_validation.py::test_compiled_solver_rejects_non_finite_values
 A_values <- c(1, 1, 1, 1)

@@ -22,7 +22,9 @@
 ##   test_warm_start_no_retry_on_max_iterations,
 ##   test_warm_start_custom_no_retry, test_solver_warm_start_retry_on_failure:
 ##   they replace the solve of the Python backend object (solver._impl) by a
-##   mock that counts the calls and falsifies the status.
+##   mock that counts the calls and falsifies the status. They are adapted
+##   in test_upstream_backend_mock.R, with a mock of this package's backend
+##   object.
 ## - the second assertion of test_solver_warm_start_type_validation: that a
 ##   BatchedWarmStart is rejected by a single-problem solver. Here a warm
 ##   start with one-column matrices is a valid warm start of one problem.
@@ -76,9 +78,6 @@ make_solver <- function(prob, batch_size = 1L, verbose = FALSE) {
 }
 
 ## @moreau test_warm_start.py::test_nan_warm_start_detected_as_numerical_error_cpu
-## Fails here: this package rejects a warm start with NaN with an error,
-## where Python solves, gets NumericalError and solves again without the
-## warm start. tryCatch() lets the rest of the file run.
 prob <- simple_qp
 q <- cbind(c(1, -1))
 b <- cbind(c(1, 0, 0, 1, 1))
@@ -88,11 +87,8 @@ ws <- list(
   s = matrix(1, prob$m, 1)
 )
 solver <- make_solver(prob)
-r <- tryCatch(
-  record_warnings(moreau_solve(solver, q, b, warm_start = ws)),
-  error = function(e) NULL
-)
-expect_false(is.null(r) || anyNA(r$value$x))
+r <- record_warnings(moreau_solve(solver, q, b, warm_start = ws))
+expect_false(anyNA(r$value$x))
 expect_identical(length(r$warnings), 1L)
 expect_true(grepl("NumericalError", r$warnings[1]))
 expect_true(grepl("without the warm start", r$warnings[1]))

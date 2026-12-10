@@ -25,6 +25,9 @@
 #[allow(dead_code)]
 mod active_set_ffi;
 
+use std::sync::OnceLock;
+use std::time::Instant;
+
 use savvy::savvy;
 use savvy::{
     IntegerSexp, ListSexp, LogicalSexp, NotAvailableValue, NumericScalar, OwnedIntegerSexp,
@@ -376,6 +379,15 @@ fn int1(v: u32) -> savvy::Result<OwnedIntegerSexp> {
     let mut out = OwnedIntegerSexp::new(1)?;
     out[0] = i32::try_from(v).map_err(|_| err("integer setting does not fit an R integer"))?;
     Ok(out)
+}
+
+// Seconds since the first call, on a clock that never goes back. The R code
+// times the steps it runs itself with it: R's `proc.time()` counts in
+// milliseconds, which reads 0 for the construction of a small problem.
+#[savvy]
+fn moreau_clock() -> savvy::Result<Sexp> {
+    static START: OnceLock<Instant> = OnceLock::new();
+    real1(START.get_or_init(Instant::now).elapsed().as_secs_f64())?.into()
 }
 
 // The default settings of the Rust solver, with the names `build_settings`

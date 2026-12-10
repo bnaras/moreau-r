@@ -44,6 +44,11 @@ SEXP savvy_moreau_active_set_default_settings__impl(void) {
     return handle_result(res);
 }
 
+SEXP savvy_moreau_clock__impl(void) {
+    SEXP res = savvy_moreau_clock__ffi();
+    return handle_result(res);
+}
+
 SEXP savvy_moreau_rust_default_settings__impl(void) {
     SEXP res = savvy_moreau_rust_default_settings__ffi();
     return handle_result(res);
@@ -112,6 +117,7 @@ SEXP savvy_MoreauSolver_solve__impl(SEXP self__, SEXP c_arg__q, SEXP c_arg__b, S
 
 static const R_CallMethodDef CallEntries[] = {
     {"savvy_moreau_active_set_default_settings__impl", (DL_FUNC) &savvy_moreau_active_set_default_settings__impl, 0},
+    {"savvy_moreau_clock__impl", (DL_FUNC) &savvy_moreau_clock__impl, 0},
     {"savvy_moreau_rust_default_settings__impl", (DL_FUNC) &savvy_moreau_rust_default_settings__impl, 0},
     {"savvy_MoreauActiveSet_backward__impl", (DL_FUNC) &savvy_MoreauActiveSet_backward__impl, 5},
     {"savvy_MoreauActiveSet_new__impl", (DL_FUNC) &savvy_MoreauActiveSet_new__impl, 12},

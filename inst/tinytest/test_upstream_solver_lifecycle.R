@@ -46,8 +46,6 @@ expect_true(info$solve_time >= 0)
 expect_true(is.double(info$obj_val))
 
 ## @moreau test_solver_lifecycle.py::TestSolverInfoLifecycle::test_solver_properties
-## The last assertion fails here: the construction time is a difference of
-## proc.time(), which counts in milliseconds, and is 0 for a small problem.
 solver <- moreau_solver(d$P, d$q, d$A, d$b, cones = d$cones,
                         control = moreau_control(device = "cpu"))
 expect_identical(solver$n, 2L)
@@ -67,7 +65,6 @@ expect_identical(length(info$status), 1L)
 expect_identical(info$status[1], "Solved")
 
 ## @moreau test_solver_lifecycle.py::TestCompiledSolverInfoLifecycle::test_compiled_solver_properties
-## The last assertion fails here, as for the solver for one problem.
 solver <- compiled(2L)
 expect_identical(solver$n, 2L)
 expect_identical(solver$m, 3L)

@@ -127,11 +127,7 @@ expect_identical(moreau_control(time_limit = 5)$time_limit, 5)
 expect_identical(moreau_control(solver = "ipm")$solver, "ipm")
 
 ## @moreau test_types_and_containers.py::TestSettingsValidation::test_solver_string_case_insensitive
-## An error is reported as a failure of this test, not of the file.
-expect_identical(
-  tryCatch(moreau_control(solver = "IPM")$solver, error = function(e) conditionMessage(e)),
-  "ipm"
-)
+expect_identical(moreau_control(solver = "IPM")$solver, "ipm")
 
 ## @moreau test_types_and_containers.py::TestSettingsValidation::test_ipm_settings_auto_created
 expect_true(inherits(moreau_control()$ipm, "moreau_ipm_control"))

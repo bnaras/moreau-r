@@ -1,4 +1,5 @@
 SEXP savvy_moreau_active_set_default_settings__ffi(void);
+SEXP savvy_moreau_clock__ffi(void);
 SEXP savvy_moreau_rust_default_settings__ffi(void);
 
 // methods and associated functions for MoreauActiveSet
