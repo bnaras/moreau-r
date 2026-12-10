@@ -38,7 +38,8 @@ SystemRequirements: Cargo (Rust's package manager), rustc (>= 1.84.0), and GNU M
 Imports:
     cli,
     methods,
-    parallel
+    parallel,
+    rlang
 Suggests:
     Matrix,
     tinytest

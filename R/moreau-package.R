@@ -11,4 +11,9 @@
 #'
 #' @keywords internal
 #' @useDynLib moreau, .registration = TRUE
+## cli::cli_abort() and cli::cli_warn() signal their conditions with rlang,
+## which cli only suggests. This import makes rlang a dependency of the package;
+## without rlang every error and warning of the package fails with "there is no
+## package called 'rlang'".
+#' @importFrom rlang abort
 "_PACKAGE"
