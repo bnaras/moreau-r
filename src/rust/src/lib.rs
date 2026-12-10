@@ -19,6 +19,7 @@ use savvy::{
 
 use moreau::solver::{
     CompiledSolver, DefaultSettings, DefaultSolution, DiffMethod, SupportedConeT, SupportedXConeT,
+    UpstreamGradients,
 };
 
 // Cone type codes shared with `R/cones.R`.
@@ -598,17 +599,124 @@ impl MoreauSolver {
         Ok(())
     }
 
+    // Set one P and one A (CSR order) that all `batch_size` problems share.
+    fn setup_shared(
+        &mut self,
+        P_values: RealSexp,
+        A_values: RealSexp,
+        batch_size: i32,
+    ) -> savvy::Result<()> {
+        let batch_size = to_usize(batch_size, "the batch size")?;
+        if batch_size == 0 {
+            return Err(err("the batch size must be at least 1"));
+        }
+        if P_values.len() != self.inner.nnz_P() {
+            return Err(err("the shared values of P must have one entry per nonzero of P"));
+        }
+        if A_values.len() != self.inner.nnz_A() {
+            return Err(err("the shared values of A must have one entry per nonzero of A"));
+        }
+        self.inner
+            .setup_shared(P_values.as_slice(), A_values.as_slice(), batch_size);
+        self.batch_size = batch_size;
+        Ok(())
+    }
+
     // Solve the problems that `setup` prepared, for the given q and b (flat,
-    // one problem after the other).
-    fn solve(&self, q: RealSexp, b: RealSexp) -> savvy::Result<Sexp> {
+    // one problem after the other). The warm start vectors are flat in the
+    // same way; x, z and s come together or not at all, and z_x (the duals
+    // of the direct cones) is optional on top of them.
+    fn solve(
+        &self,
+        q: RealSexp,
+        b: RealSexp,
+        warm_x: Option<RealSexp>,
+        warm_z: Option<RealSexp>,
+        warm_s: Option<RealSexp>,
+        warm_z_x: Option<RealSexp>,
+    ) -> savvy::Result<Sexp> {
         if self.batch_size == 0 {
             return Err(err("the solver has no matrix values yet: call setup first"));
         }
         let solutions = self
             .inner
-            .solve_flat(q.as_slice(), b.as_slice(), self.batch_size, None, None, None, None)
+            .solve_flat(
+                q.as_slice(),
+                b.as_slice(),
+                self.batch_size,
+                warm_x.as_ref().map(|v| v.as_slice()),
+                warm_z.as_ref().map(|v| v.as_slice()),
+                warm_s.as_ref().map(|v| v.as_slice()),
+                warm_z_x.as_ref().map(|v| v.as_slice()),
+            )
             .map_err(err)?;
         pack_solutions(&solutions)
+    }
+
+    // Gradients of a loss with respect to the problem data, from its
+    // gradients with respect to the solution of the last solve (flat, one
+    // problem after the other). Returns the gradients with respect to the
+    // values of P and A (CSR order), q and b, flat in the same way.
+    fn backward(
+        &self,
+        dx: RealSexp,
+        dz: RealSexp,
+        ds: RealSexp,
+        dz_x: Option<RealSexp>,
+    ) -> savvy::Result<Sexp> {
+        let batch = self.inner.cache_size();
+        if batch == 0 {
+            return Err(err("there is no solve to differentiate: call solve first"));
+        }
+        let (n, m) = self.inner.dims();
+        let xn = self.inner.total_xcone_dim();
+        let dx = dx.as_slice();
+        let dz = dz.as_slice();
+        let ds = ds.as_slice();
+        if dx.len() != batch * n {
+            return Err(err("dx must have one entry per variable and problem"));
+        }
+        if dz.len() != batch * m || ds.len() != batch * m {
+            return Err(err("dz and ds must have one entry per constraint row and problem"));
+        }
+        let dz_x = dz_x.as_ref().map(|v| v.as_slice());
+        if let Some(v) = dz_x {
+            if v.len() != batch * xn {
+                return Err(err("dz_x must have one entry per direct cone index and problem"));
+            }
+        }
+
+        let upstream: Vec<UpstreamGradients<f64>> = (0..batch)
+            .map(|i| UpstreamGradients {
+                dx: dx[i * n..(i + 1) * n].to_vec(),
+                ds: ds[i * m..(i + 1) * m].to_vec(),
+                dz: dz[i * m..(i + 1) * m].to_vec(),
+                dz_x: match dz_x {
+                    Some(v) => v[i * xn..(i + 1) * xn].to_vec(),
+                    None => Vec::new(),
+                },
+            })
+            .collect();
+
+        let computed = self.inner.backward(&upstream).map_err(err)?;
+
+        let mut dP = Vec::with_capacity(batch * self.inner.nnz_P());
+        let mut dq = Vec::with_capacity(batch * n);
+        let mut dA = Vec::with_capacity(batch * self.inner.nnz_A());
+        let mut db = Vec::with_capacity(batch * m);
+        for g in &computed {
+            dP.extend_from_slice(&g.dP_values);
+            dq.extend_from_slice(&g.dq);
+            dA.extend_from_slice(&g.dA_values);
+            db.extend_from_slice(&g.db);
+        }
+
+        let mut out = OwnedListSexp::new(4, true)?;
+        out.set_name_and_value(0, "dP_values", OwnedRealSexp::try_from_slice(dP.as_slice())?)?;
+        out.set_name_and_value(1, "dq", OwnedRealSexp::try_from_slice(dq.as_slice())?)?;
+        out.set_name_and_value(2, "dA_values", OwnedRealSexp::try_from_slice(dA.as_slice())?)?;
+        out.set_name_and_value(3, "db", OwnedRealSexp::try_from_slice(db.as_slice())?)?;
+        out.into()
     }
 
     // The number of threads in the solver's thread pool.

@@ -49,6 +49,25 @@ as_csr <- function(x, arg) {
   out
 }
 
+## The (row, column) position of every value of a CSR structure, 1-based, in
+## the order of the values.
+csr_index <- function(csr) {
+  cbind(
+    row = rep.int(seq_len(csr$dim[1L]), diff(csr$p)),
+    col = csr$j + 1L
+  )
+}
+
+## For every entry (i, j) of a square CSR structure, the position of the
+## entry (j, i) among the values; NA where the structure has no such entry.
+csr_transpose_position <- function(csr) {
+  idx <- csr_index(csr)
+  n <- as.numeric(csr$dim[1L])
+  key <- (idx[, "row"] - 1) * n + idx[, "col"]
+  key_t <- (idx[, "col"] - 1) * n + idx[, "row"]
+  match(key_t, key)
+}
+
 ## An n x n matrix with no entries, for problems with no quadratic term.
 empty_csr <- function(n) {
   list(p = integer(n + 1L), j = integer(), x = numeric(), dim = c(n, n))

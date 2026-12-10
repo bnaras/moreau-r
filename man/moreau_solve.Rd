@@ -2,21 +2,52 @@
 % Please edit documentation in R/solver.R
 \name{moreau_solve}
 \alias{moreau_solve}
-\title{Solve the problem held by a solver object}
+\alias{moreau_solve.moreau_solver}
+\alias{moreau_solve.moreau_compiled_solver}
+\title{Solve the problems held by a solver object}
 \usage{
-moreau_solve(solver)
+moreau_solve(solver, ...)
+
+\method{moreau_solve}{moreau_solver}(solver, warm_start = NULL, ...)
+
+\method{moreau_solve}{moreau_compiled_solver}(solver, q, b, warm_start = NULL, ...)
 }
 \arguments{
-\item{solver}{a solver object from \code{\link[=moreau_solver]{moreau_solver()}}.}
+\item{solver}{a solver object from \code{\link[=moreau_solver]{moreau_solver()}} or
+\code{\link[=moreau_compiled_solver]{moreau_compiled_solver()}}.}
+
+\item{...}{not used.}
+
+\item{warm_start}{an earlier solution to start from: a solution returned
+by \code{moreau_solve()} or \code{\link[=moreau]{moreau()}} for a problem of the same structure,
+or a list with elements \code{x}, \code{z}, \code{s} and optionally \code{z_x}. If the
+warm-started solve ends with a status that is not in
+\code{warm_start_no_retry} (see \code{\link[=moreau_ipm_control]{moreau_ipm_control()}}), the problem is
+solved again without the warm start, with a warning; in a batch, only
+the problems concerned are replaced.}
+
+\item{q, b}{for a compiled solver, the linear terms and right-hand sides of
+the batch: matrices with one problem per column, \code{n} by \code{batch_size} and
+\code{m} by \code{batch_size}. A vector is taken as one problem.}
 }
 \value{
-the solution, a list of class \code{moreau_solution}; see \code{\link[=moreau]{moreau()}}.
+For a solver from \code{\link[=moreau_solver]{moreau_solver()}}, the solution, a list of class
+\code{moreau_solution}; see \code{\link[=moreau]{moreau()}}.
+
+For a compiled solver, a list of class \code{moreau_batch_solution} with the
+same elements for the whole batch: \code{x}, \code{z}, \code{s} and \code{z_x} are matrices
+with one problem per column; \code{status}, \code{obj_val}, \code{obj_val_dual},
+\code{iterations}, \code{r_prim} and \code{r_dual} are vectors with one entry per
+problem; the times are for the batch.
 }
 \description{
-Solve the problem held by a solver object
+Solve the problems held by a solver object
 }
 \examples{
 solver <- moreau_solver(diag(2), c(2, 1), rbind(c(1, 1), c(1, 0), c(0, 1)),
                         c(1, 0.7, 0.7), moreau_cones(zero = 1, nonneg = 2))
-moreau_solve(solver)$x
+sol <- moreau_solve(solver)
+sol$x
+## Solve again, starting from the solution
+moreau_solve(solver, warm_start = sol)$iterations
 }

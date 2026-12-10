@@ -6,6 +6,14 @@ STATUS_NAMES <- c(
   "NumericalError", "InsufficientProgress", "CallbackTerminated"
 )
 
+## Statuses whose returned point is not a solution, so that there is nothing
+## to differentiate. After MaxIterations, MaxTime and CallbackTerminated the
+## last iterate is differentiated as it is.
+NO_SOLUTION_STATUSES <- c(
+  "Unsolved", "PrimalInfeasible", "DualInfeasible", "AlmostPrimalInfeasible",
+  "AlmostDualInfeasible", "NumericalError", "InsufficientProgress"
+)
+
 ## Tolerance of the symmetry check on P.
 P_SYMMETRY_TOL <- 1e-10
 
@@ -22,7 +30,8 @@ P_SYMMETRY_TOL <- 1e-10
 #'
 #' `moreau()` solves the problem in one call. `moreau_solver()` creates a
 #' solver object that keeps its factorization structure, and
-#' [moreau_solve()] solves it.
+#' [moreau_solve()] solves it, optionally from a warm start. To solve many
+#' problems of one structure at once, see [moreau_compiled_solver()].
 #'
 #' @param P the quadratic term of the objective: a symmetric `n` by `n`
 #'   numeric matrix or \pkg{Matrix} object holding both triangles, or `NULL`
@@ -31,7 +40,8 @@ P_SYMMETRY_TOL <- 1e-10
 #' @param A the constraint matrix: an `m` by `n` numeric matrix or
 #'   \pkg{Matrix} object.
 #' @param b the right-hand side of the constraints, a numeric vector of
-#'   length `m`.
+#'   length `m`. An entry of an inequality row may be `Inf`: that row then
+#'   does not constrain.
 #' @param cones the cones of the problem, from [moreau_cones()]. Their rows
 #'   must add up to `m`.
 #' @param control solver settings, from [moreau_control()].
@@ -71,12 +81,7 @@ moreau <- function(P = NULL, q, A, b, cones, control = moreau_control()) {
 #' @rdname moreau
 #' @export
 moreau_solver <- function(P = NULL, q, A, b, cones, control = moreau_control()) {
-  if (!inherits(cones, "moreau_cones")) {
-    cli::cli_abort("{.arg cones} must come from {.fn moreau_cones}.")
-  }
-  if (!inherits(control, "moreau_control")) {
-    cli::cli_abort("{.arg control} must come from {.fn moreau_control}.")
-  }
+  check_cones_control(cones, control)
   q <- check_vector(q, "q", allow_inf = FALSE)
   b <- check_vector(b, "b", allow_inf = TRUE)
   n <- length(q)
@@ -98,11 +103,398 @@ moreau_solver <- function(P = NULL, q, A, b, cones, control = moreau_control()) 
   if (cone_rows != m) {
     cli::cli_abort("The cones take {cone_rows} row{?s}, but {.arg b} has length {m}.")
   }
+
+  solver <- new_solver(
+    P, A, n, m, cones, control,
+    ## One problem is solved on one worker thread.
+    num_threads = 1L,
+    ## The zero pattern of b lets the solver split sparse semidefinite cones.
+    ## As in Moreau's Python package, it is not passed along with direct
+    ## cones.
+    b_pattern = if (length(cones$dir_cones) == 0L) b != 0
+  )
+  started <- proc.time()[["elapsed"]]
+  solver$ptr$setup(solver$P_csr$x, solver$A_csr$x, 1L)
+  solver$setup_time <- proc.time()[["elapsed"]] - started
+  solver$batch_size <- 1L
+  solver$q <- q
+  solver$b <- b
+  class(solver) <- "moreau_solver"
+  solver
+}
+
+#' Solve many problems of one structure at once
+#'
+#' A compiled solver holds the structure that a batch of problems shares:
+#' the dimensions, the sparsity patterns of `P` and `A`, and the cones. The
+#' problems of the batch may differ in `q` and `b`, and in the values of `P`
+#' and `A`. They are solved in parallel, on up to `threads` threads (see
+#' [moreau_control()]).
+#'
+#' The work is in three steps, as in Moreau's Python package:
+#' 1. `moreau_compiled_solver()` analyzes the structure once.
+#' 2. `moreau_setup()` sets the values of `P` and `A`. This step is optional:
+#'    the values of the matrices given in step 1 are used for all problems
+#'    until `moreau_setup()` sets others.
+#' 3. [moreau_solve()] solves the batch for given `q` and `b`.
+#'
+#' Batched quantities are matrices with **one problem per column**: `q` is
+#' `n` by `batch_size`, `b` is `m` by `batch_size`, and so are the solutions.
+#'
+#' The values of `P` and `A` are ordered row by row, and within a row by
+#' column, over the entries of the sparsity pattern. [moreau_pattern()] gives
+#' the row and column of every value, so that `M[moreau_pattern(solver)$A]`
+#' extracts the values of a matrix `M` in the right order.
+#'
+#' @param P,A matrices that give the sparsity patterns: numeric matrices or
+#'   \pkg{Matrix} objects, `P` symmetric with both triangles or `NULL`. Every
+#'   nonzero entry of a numeric matrix and every stored entry of a sparse
+#'   \pkg{Matrix} object is part of the pattern. Their values are the values
+#'   of all problems until `moreau_setup()` sets others.
+#' @param cones the cones of the problems, from [moreau_cones()].
+#' @param batch_size the number of problems solved at once.
+#' @param control solver settings, from [moreau_control()].
+#' @param b_pattern optional logical vector of length `m`: which entries of
+#'   `b` can be nonzero in some problem. It lets the solver split sparse
+#'   positive semidefinite cones into smaller ones.
+#' @param solver a compiled solver.
+#' @param P_values,A_values the values of `P` and `A`: a vector with one
+#'   entry per pattern entry, used for all problems, or a matrix with one
+#'   column per problem. `NULL` stands for the values of the matrix given to
+#'   `moreau_compiled_solver()`.
+#' @return `moreau_compiled_solver()` returns an object of class
+#'   `moreau_compiled_solver`. `moreau_setup()` returns its `solver`,
+#'   invisibly.
+#' @examples
+#' ## Four problems with the same P and A, and different q
+#' P <- diag(2)
+#' A <- rbind(c(1, 1), c(1, 0), c(0, 1))
+#' solver <- moreau_compiled_solver(P, A, moreau_cones(zero = 1, nonneg = 2),
+#'                                  batch_size = 4)
+#' q <- rbind(c(2, 1, 0, -1), c(1, 1, 1, 1))
+#' b <- matrix(c(1, 0.7, 0.7), nrow = 3, ncol = 4)
+#' sol <- moreau_solve(solver, q, b)
+#' sol$status
+#' sol$x
+#'
+#' ## The second problem gets another P
+#' pat <- moreau_pattern(solver)
+#' P_values <- matrix(P[pat$P], nrow = nrow(pat$P), ncol = 4)
+#' P_values[, 2] <- (2 * P)[pat$P]
+#' moreau_setup(solver, P_values = P_values)
+#' moreau_solve(solver, q, b)$x
+#' @export
+moreau_compiled_solver <- function(P = NULL, A, cones, batch_size = 1L,
+                                   control = moreau_control(), b_pattern = NULL) {
+  check_cones_control(cones, control)
+  batch_size <- check_whole(batch_size, "batch_size", min = 1)
+  check_matrix_arg(A, "A")
+  n <- ncol(A)
+  m <- nrow(A)
+  if (!is.null(P)) {
+    check_matrix_arg(P, "P")
+    if (!identical(dim(P), c(n, n))) {
+      cli::cli_abort("{.arg P} is {nrow(P)} by {ncol(P)}, but {.arg A} has {n} column{?s}.")
+    }
+  }
+  cone_rows <- cones_num_rows(cones)
+  if (cone_rows != m) {
+    cli::cli_abort("The cones take {cone_rows} row{?s}, but {.arg A} has {m} row{?s}.")
+  }
+  if (!is.null(b_pattern)) {
+    if (!is.logical(b_pattern) || length(b_pattern) != m || anyNA(b_pattern)) {
+      cli::cli_abort(
+        "{.arg b_pattern} must be a logical vector of length {m} without missing values."
+      )
+    }
+  }
+
+  solver <- new_solver(P, A, n, m, cones, control,
+                       num_threads = control$threads, b_pattern = b_pattern)
+  solver$batch_size <- batch_size
+  class(solver) <- "moreau_compiled_solver"
+  moreau_setup(solver)
+  solver
+}
+
+#' @rdname moreau_compiled_solver
+#' @export
+moreau_setup <- function(solver, P_values = NULL, A_values = NULL) {
+  if (!inherits(solver, "moreau_compiled_solver")) {
+    cli::cli_abort("{.arg solver} must come from {.fn moreau_compiled_solver}.")
+  }
+  batch <- solver$batch_size
+  P_values <- check_values(P_values, solver$P_csr$x, batch, "P_values")
+  A_values <- check_values(A_values, solver$A_csr$x, batch, "A_values")
+
+  ## Both triangles of P must agree, in every problem.
+  if (length(solver$P_csr$x) > 0L) {
+    mirrored <- if (is.matrix(P_values)) {
+      P_values[solver$P_transpose, , drop = FALSE]
+    } else {
+      P_values[solver$P_transpose]
+    }
+    asym <- max(abs(P_values - mirrored))
+    if (asym > P_SYMMETRY_TOL) {
+      cli::cli_abort(
+        "{.arg P_values} do not describe symmetric matrices: an entry and its mirror image differ by {signif(asym, 3)}."
+      )
+    }
+  }
+
+  started <- proc.time()[["elapsed"]]
+  if (is.matrix(P_values) || is.matrix(A_values)) {
+    ## Values per problem: a shared vector is repeated for every problem.
+    if (!is.matrix(P_values)) P_values <- rep.int(P_values, batch)
+    if (!is.matrix(A_values)) A_values <- rep.int(A_values, batch)
+    solver$ptr$setup(P_values, A_values, batch)
+  } else {
+    solver$ptr$setup_shared(P_values, A_values, batch)
+  }
+  solver$setup_time <- proc.time()[["elapsed"]] - started
+  ## A solve made before this setup is no longer the one to differentiate.
+  solver$last_status <- NULL
+  invisible(solver)
+}
+
+#' The sparsity patterns of a solver
+#'
+#' The values of `P` and `A` that [moreau_setup()] takes and the gradients
+#' `dP_values` and `dA_values` that [moreau_backward()] returns are ordered
+#' as the rows of these matrices.
+#'
+#' @param solver a solver object from [moreau_solver()] or
+#'   [moreau_compiled_solver()].
+#' @return a list with elements `P` and `A`: integer matrices with columns
+#'   `row` and `col`, one row per entry of the sparsity pattern, ordered row
+#'   by row and within a row by column.
+#' @examples
+#' A <- rbind(c(1, 1), c(1, 0), c(0, 1))
+#' solver <- moreau_compiled_solver(diag(2), A, moreau_cones(zero = 1, nonneg = 2))
+#' pat <- moreau_pattern(solver)
+#' pat$A
+#' ## The values of A in that order
+#' A[pat$A]
+#' @export
+moreau_pattern <- function(solver) {
+  check_solver(solver)
+  list(P = csr_index(solver$P_csr), A = csr_index(solver$A_csr))
+}
+
+#' Solve the problems held by a solver object
+#'
+#' @param solver a solver object from [moreau_solver()] or
+#'   [moreau_compiled_solver()].
+#' @param warm_start an earlier solution to start from: a solution returned
+#'   by `moreau_solve()` or [moreau()] for a problem of the same structure,
+#'   or a list with elements `x`, `z`, `s` and optionally `z_x`. If the
+#'   warm-started solve ends with a status that is not in
+#'   `warm_start_no_retry` (see [moreau_ipm_control()]), the problem is
+#'   solved again without the warm start, with a warning; in a batch, only
+#'   the problems concerned are replaced.
+#' @param q,b for a compiled solver, the linear terms and right-hand sides of
+#'   the batch: matrices with one problem per column, `n` by `batch_size` and
+#'   `m` by `batch_size`. A vector is taken as one problem.
+#' @param ... not used.
+#' @return For a solver from [moreau_solver()], the solution, a list of class
+#'   `moreau_solution`; see [moreau()].
+#'
+#'   For a compiled solver, a list of class `moreau_batch_solution` with the
+#'   same elements for the whole batch: `x`, `z`, `s` and `z_x` are matrices
+#'   with one problem per column; `status`, `obj_val`, `obj_val_dual`,
+#'   `iterations`, `r_prim` and `r_dual` are vectors with one entry per
+#'   problem; the times are for the batch.
+#' @examples
+#' solver <- moreau_solver(diag(2), c(2, 1), rbind(c(1, 1), c(1, 0), c(0, 1)),
+#'                         c(1, 0.7, 0.7), moreau_cones(zero = 1, nonneg = 2))
+#' sol <- moreau_solve(solver)
+#' sol$x
+#' ## Solve again, starting from the solution
+#' moreau_solve(solver, warm_start = sol)$iterations
+#' @export
+moreau_solve <- function(solver, ...) {
+  UseMethod("moreau_solve")
+}
+
+#' @export
+moreau_solve.default <- function(solver, ...) {
+  cli::cli_abort(
+    "{.arg solver} must come from {.fn moreau_solver} or {.fn moreau_compiled_solver}."
+  )
+}
+
+#' @rdname moreau_solve
+#' @export
+moreau_solve.moreau_solver <- function(solver, warm_start = NULL, ...) {
+  check_dots_empty(...)
+  res <- solve_with_retry(solver, solver$q, solver$b, warm_start)
+  for (name in intersect(c("x", "z", "s", "z_x"), names(res))) {
+    dim(res[[name]]) <- NULL
+  }
+  class(res) <- "moreau_solution"
+  res
+}
+
+#' @rdname moreau_solve
+#' @export
+moreau_solve.moreau_compiled_solver <- function(solver, q, b, warm_start = NULL, ...) {
+  check_dots_empty(...)
+  q <- check_batch(q, solver$n, solver$batch_size, "q", allow_inf = FALSE)
+  b <- check_batch(b, solver$m, solver$batch_size, "b", allow_inf = TRUE)
+  res <- solve_with_retry(solver, q, b, warm_start)
+  class(res) <- "moreau_batch_solution"
+  res
+}
+
+#' Differentiate the solution with respect to the problem data
+#'
+#' Given the gradient of a scalar loss with respect to the solution of the
+#' last solve, `moreau_backward()` returns the gradient of that loss with
+#' respect to the problem data. The solver must have been created with
+#' `moreau_control(enable_grad = TRUE)`.
+#'
+#' A problem whose solve did not return a solution (for example an infeasible
+#' one) cannot be differentiated. Its gradients `dx`, `dz`, `ds` and `dz_x`
+#' must be zero, which excludes it from the loss; anything else is an error.
+#'
+#' @param solver a solver object from [moreau_solver()] or
+#'   [moreau_compiled_solver()], after a call of [moreau_solve()].
+#' @param dx the gradient of the loss with respect to `x`: a vector of length
+#'   `n`, or for a compiled solver a matrix with one problem per column.
+#' @param dz,ds the gradients with respect to `z` and `s`, of the shape of
+#'   `z` and `s`; `NULL` stands for zero.
+#' @param dz_x the gradient with respect to the duals `z_x` of the direct
+#'   cones, of the shape of `z_x`; `NULL` stands for zero.
+#' @return a list with elements `dP_values`, `dq`, `dA_values` and `db`, the
+#'   gradients with respect to the values of `P`, to `q`, to the values of
+#'   `A` and to `b`. `dP_values` and `dA_values` have one entry per entry of
+#'   the sparsity patterns, in the order of [moreau_pattern()]. For a
+#'   compiled solver all four are matrices with one problem per column.
+#' @examples
+#' ## minimize (x1^2 + x2^2) / 2 + q' x  subject to x1 + x2 = 1
+#' A <- rbind(c(1, 1))
+#' solver <- moreau_solver(diag(2), c(2, 1), A, 1, moreau_cones(zero = 1),
+#'                         control = moreau_control(enable_grad = TRUE))
+#' sol <- moreau_solve(solver)
+#' ## The loss is x1: its gradient with respect to x is (1, 0).
+#' g <- moreau_backward(solver, dx = c(1, 0))
+#' g$dq
+#' ## The gradient with respect to A, as a matrix
+#' dA <- A * 0
+#' dA[moreau_pattern(solver)$A] <- g$dA_values
+#' dA
+#' @export
+moreau_backward <- function(solver, dx, dz = NULL, ds = NULL, dz_x = NULL) {
+  check_solver(solver)
+  if (!solver$control$enable_grad) {
+    cli::cli_abort(c(
+      "This solver does not keep what differentiation needs.",
+      i = "Create it with {.code control = moreau_control(enable_grad = TRUE)}."
+    ))
+  }
+  if (is.null(solver$last_status)) {
+    cli::cli_abort("There is no solve to differentiate: call {.fn moreau_solve} first.")
+  }
+  n <- solver$n
+  m <- solver$m
+  xn <- solver$xn
+  batch <- solver$batch_size
+
+  dx <- check_batch(dx, n, batch, "dx", allow_inf = FALSE)
+  dz <- if (is.null(dz)) matrix(0, m, batch) else check_batch(dz, m, batch, "dz", allow_inf = FALSE)
+  ds <- if (is.null(ds)) matrix(0, m, batch) else check_batch(ds, m, batch, "ds", allow_inf = FALSE)
+  if (length(dz_x) == 0L) {
+    dz_x <- NULL
+  } else {
+    if (xn == 0L) {
+      cli::cli_abort("{.arg dz_x} was given, but the problem has no direct cones.")
+    }
+    dz_x <- check_batch(dz_x, xn, batch, "dz_x", allow_inf = FALSE)
+  }
+
+  ## A problem without a solution may not contribute to the loss.
+  used <- colSums(dx != 0) + colSums(dz != 0) + colSums(ds != 0) > 0
+  if (!is.null(dz_x)) {
+    used <- used | colSums(dz_x != 0) > 0
+  }
+  hit <- which(used & solver$last_status %in% NO_SOLUTION_STATUSES)
+  if (length(hit) > 0L) {
+    statuses <- unique(solver$last_status[hit])
+    cli::cli_abort(c(
+      if (batch == 1L) {
+        "Cannot differentiate a problem with status {.val {statuses}}."
+      } else {
+        "Cannot differentiate {cli::qty(length(hit))}problem{?s} {hit}, with status {.val {statuses}}."
+      },
+      i = "The solver returned no solution there. Exclude such problems from the loss: their gradients must be exactly zero."
+    ))
+  }
+
+  res <- solver$ptr$backward(dx, dz, ds, dz_x)
+  if (inherits(solver, "moreau_compiled_solver")) {
+    dim(res$dP_values) <- c(length(solver$P_csr$x), batch)
+    dim(res$dq) <- c(n, batch)
+    dim(res$dA_values) <- c(length(solver$A_csr$x), batch)
+    dim(res$db) <- c(m, batch)
+  }
+  res
+}
+
+## ---------------------------------------------------------------------------
+## Internals
+## ---------------------------------------------------------------------------
+
+check_cones_control <- function(cones, control) {
+  if (!inherits(cones, "moreau_cones")) {
+    cli::cli_abort("{.arg cones} must come from {.fn moreau_cones}.", call = parent.frame())
+  }
+  if (!inherits(control, "moreau_control")) {
+    cli::cli_abort("{.arg control} must come from {.fn moreau_control}.", call = parent.frame())
+  }
+  ## The smoothed derivative exists for zero, nonnegative and second-order
+  ## cones only.
+  if (control$ipm$diff_method == "smoothed") {
+    unsupported <- c(
+      if (cones$exp > 0L) "exponential",
+      if (length(cones$power) > 0L) "power",
+      if (length(cones$gen_power) > 0L) "generalized power"
+    )
+    if (length(unsupported) > 0L) {
+      cli::cli_abort(c(
+        "{.code diff_method = \"smoothed\"} supports zero, nonnegative and second-order cones only, but the problem has {cli::qty(length(unsupported))}{unsupported} cone{?s}.",
+        i = "Use {.code diff_method = \"exact\"} or {.code \"auto\"}."
+      ), call = parent.frame())
+    }
+  }
+  invisible(NULL)
+}
+
+check_solver <- function(solver) {
+  if (!inherits(solver, c("moreau_solver", "moreau_compiled_solver"))) {
+    cli::cli_abort(
+      "{.arg solver} must come from {.fn moreau_solver} or {.fn moreau_compiled_solver}.",
+      call = parent.frame()
+    )
+  }
+  invisible(solver)
+}
+
+check_dots_empty <- function(...) {
+  if (...length() > 0L) {
+    cli::cli_abort("Unused arguments in {.arg ...}.", call = parent.frame())
+  }
+  invisible(NULL)
+}
+
+## Build the solver for a structure. `P` and `A` have been checked for type
+## and dimension. Returns an environment: the solver objects are mutable.
+new_solver <- function(P, A, n, m, cones, control, num_threads, b_pattern) {
   for (i in seq_along(cones$dir_cones)) {
     largest <- max(cones$dir_cones[[i]]$indices)
     if (largest > n) {
       cli::cli_abort(
-        "Direct cone {i} uses entry {largest} of {.arg x}, but {.arg q} has length {n}."
+        "Direct cone {i} uses entry {largest} of {.arg x}, but the number of variables is {n}.",
+        call = parent.frame()
       )
     }
   }
@@ -117,13 +509,21 @@ moreau_solver <- function(P = NULL, q, A, b, cones, control = moreau_control()) 
       cli::cli_abort(c(
         "{.arg P} is not symmetric: the largest difference between {.arg P} and its transpose is {signif(asym, 3)}.",
         i = "Supply both triangles of the matrix, or symmetrize with {.code (P + t(P)) / 2}."
-      ))
+      ), call = parent.frame())
     }
+  }
+  P_transpose <- csr_transpose_position(P_csr)
+  if (anyNA(P_transpose)) {
+    cli::cli_abort(
+      "The sparsity pattern of {.arg P} is not symmetric: an entry is stored without its mirror image.",
+      call = parent.frame()
+    )
   }
 
   enc <- cones_encode(cones)
   dir <- cones_encode_direct(cones)
   settings <- control_encode(control)
+  started <- proc.time()[["elapsed"]]
   ptr <- MoreauSolver$new(
     n = n, m = m,
     P_row_offsets = P_csr$p, P_col_indices = P_csr$j,
@@ -133,49 +533,168 @@ moreau_solver <- function(P = NULL, q, A, b, cones, control = moreau_control()) 
     dir_types = dir$types, dir_nidx = dir$nidx, dir_dims = dir$dims,
     dir_nalpha = dir$nalpha, dir_indices = dir$indices, dir_alphas = dir$alphas,
     settings = settings$settings, ipm_settings = settings$ipm,
-    ## One problem is solved on one worker thread.
-    num_threads = 1L,
+    num_threads = num_threads,
     enable_grad = control$enable_grad,
-    ## The zero pattern of b lets the solver split sparse semidefinite cones.
-    ## As in Moreau's Python package, it is not passed along with direct
-    ## cones.
-    b_sparsity_pattern = if (length(cones$dir_cones) == 0L) b != 0
+    b_sparsity_pattern = b_pattern
   )
-  ptr$setup(P_csr$x, A_csr$x, 1L)
 
   solver <- new.env(parent = emptyenv())
   solver$ptr <- ptr
+  solver$construction_time <- proc.time()[["elapsed"]] - started
   solver$n <- n
   solver$m <- m
-  solver$q <- q
-  solver$b <- b
+  solver$xn <- cones_num_direct(cones)
+  solver$P_csr <- P_csr
+  solver$A_csr <- A_csr
+  solver$P_transpose <- P_transpose
   solver$cones <- cones
   solver$control <- control
-  class(solver) <- "moreau_solver"
+  solver$last_status <- NULL
   solver
 }
 
-#' Solve the problem held by a solver object
-#'
-#' @param solver a solver object from [moreau_solver()].
-#' @return the solution, a list of class `moreau_solution`; see [moreau()].
-#' @examples
-#' solver <- moreau_solver(diag(2), c(2, 1), rbind(c(1, 1), c(1, 0), c(0, 1)),
-#'                         c(1, 0.7, 0.7), moreau_cones(zero = 1, nonneg = 2))
-#' moreau_solve(solver)$x
-#' @export
-moreau_solve <- function(solver) {
-  if (!inherits(solver, "moreau_solver")) {
-    cli::cli_abort("{.arg solver} must come from {.fn moreau_solver}.")
+## Solve, and solve again without the warm start where it did not work.
+## `q` and `b` hold one problem per column (or are vectors, for one problem).
+## Returns the solution with one problem per column.
+solve_with_retry <- function(solver, q, b, warm_start) {
+  batch <- solver$batch_size
+  warm <- check_warm_start(warm_start, solver)
+  res <- shape_solution(
+    solver$ptr$solve(q, b, warm$x, warm$z, warm$s, warm$z_x), solver
+  )
+
+  if (!is.null(warm)) {
+    failed <- which(!res$status %in% solver$control$ipm$warm_start_no_retry)
+    if (length(failed) > 0L) {
+      statuses <- unique(res$status[failed])
+      if (batch == 1L) {
+        cli::cli_warn(
+          "The warm-started solve ended with status {.val {statuses}}; solving again without the warm start."
+        )
+      } else {
+        cli::cli_warn(
+          "The warm-started solve ended with status {.val {statuses}} for {cli::qty(length(failed))}problem{?s} {failed}; solving {?it/them} again without the warm start."
+        )
+      }
+      cold <- shape_solution(solver$ptr$solve(q, b), solver)
+      for (name in c("x", "z", "s", "z_x")) {
+        res[[name]][, failed] <- cold[[name]][, failed]
+      }
+      for (name in c("status", "obj_val", "obj_val_dual", "iterations", "r_prim", "r_dual")) {
+        res[[name]][failed] <- cold[[name]][failed]
+      }
+      ## Both solves took time.
+      res$solve_time <- res$solve_time + cold$solve_time
+    }
   }
-  res <- solver$ptr$solve(solver$q, solver$b)
-  res$status <- STATUS_NAMES[res$status + 1L]
-  ## A problem without direct cones has no duals for them.
-  if (length(res$z_x) == 0L) {
+
+  solver$last_status <- res$status
+  if (solver$xn == 0L) {
+    ## A problem without direct cones has no duals for them.
     res$z_x <- NULL
   }
-  class(res) <- "moreau_solution"
   res
+}
+
+## Turn the flat solution of the Rust side into matrices with one problem per
+## column, and status codes into names.
+shape_solution <- function(res, solver) {
+  batch <- solver$batch_size
+  dim(res$x) <- c(solver$n, batch)
+  dim(res$z) <- c(solver$m, batch)
+  dim(res$s) <- c(solver$m, batch)
+  dim(res$z_x) <- c(solver$xn, batch)
+  res$status <- STATUS_NAMES[res$status + 1L]
+  ## The Rust side reports no time for steps it did not see.
+  if (res$construction_time == 0) res$construction_time <- solver$construction_time
+  if (res$setup_time == 0) res$setup_time <- solver$setup_time
+  res
+}
+
+## A warm start as a list of x, z, s and z_x, each with one problem per
+## column, or NULL. `z_x` is NULL when there is none to use.
+check_warm_start <- function(warm_start, solver) {
+  if (is.null(warm_start)) {
+    return(NULL)
+  }
+  if (!is.list(warm_start) || !all(c("x", "z", "s") %in% names(warm_start))) {
+    cli::cli_abort(
+      "{.arg warm_start} must be a solution or a list with elements {.field x}, {.field z} and {.field s}.",
+      call = parent.frame(2L)
+    )
+  }
+  batch <- solver$batch_size
+  out <- list(
+    x = check_batch(warm_start$x, solver$n, batch, "warm_start$x", allow_inf = FALSE),
+    z = check_batch(warm_start$z, solver$m, batch, "warm_start$z", allow_inf = FALSE),
+    s = check_batch(warm_start$s, solver$m, batch, "warm_start$s", allow_inf = FALSE)
+  )
+  if (solver$xn > 0L && length(warm_start$z_x) > 0L) {
+    out$z_x <- check_batch(warm_start$z_x, solver$xn, batch, "warm_start$z_x", allow_inf = FALSE)
+  }
+  out
+}
+
+## A batched quantity as a double matrix with `nrow` rows and one problem per
+## column. A vector is taken as one problem.
+check_batch <- function(x, nrow, batch, arg, allow_inf) {
+  if (!is.numeric(x) || length(dim(x)) > 2L) {
+    cli::cli_abort("{.arg {arg}} must be a numeric vector or matrix.", call = parent.frame())
+  }
+  if (is.null(dim(x))) {
+    dim(x) <- c(length(x), 1L)
+  }
+  if (!identical(dim(x), c(as.integer(nrow), as.integer(batch)))) {
+    cli::cli_abort(
+      if (batch == 1L) {
+        "{.arg {arg}} must have length {nrow}, not {length(x)}."
+      } else {
+        "{.arg {arg}} must be {nrow} by {batch} (one problem per column), not {paste(dim(x), collapse = ' by ')}."
+      },
+      call = parent.frame()
+    )
+  }
+  storage.mode(x) <- "double"
+  if (anyNA(x)) {
+    cli::cli_abort("{.arg {arg}} must not contain missing values.", call = parent.frame())
+  }
+  if (!allow_inf && any(is.infinite(x))) {
+    cli::cli_abort("{.arg {arg}} must not contain infinite values.", call = parent.frame())
+  }
+  attributes(x) <- list(dim = dim(x))
+  x
+}
+
+## The values of P or A for a batch: `template` when `values` is NULL, a
+## double vector for shared values, a double matrix with one problem per
+## column otherwise.
+check_values <- function(values, template, batch, arg) {
+  if (is.null(values)) {
+    return(template)
+  }
+  nnz <- length(template)
+  if (!is.numeric(values) || length(dim(values)) > 2L) {
+    cli::cli_abort("{.arg {arg}} must be a numeric vector or matrix.", call = parent.frame())
+  }
+  if (is.matrix(values)) {
+    if (!identical(dim(values), c(nnz, batch))) {
+      cli::cli_abort(
+        "{.arg {arg}} must be {nnz} by {batch} (one problem per column), not {nrow(values)} by {ncol(values)}.",
+        call = parent.frame()
+      )
+    }
+  } else if (length(values) != nnz) {
+    cli::cli_abort(
+      "{.arg {arg}} must have one entry per entry of the sparsity pattern: {nnz}, not {length(values)}.",
+      call = parent.frame()
+    )
+  }
+  storage.mode(values) <- "double"
+  if (!all(is.finite(values))) {
+    cli::cli_abort("{.arg {arg}} must not contain missing or infinite values.", call = parent.frame())
+  }
+  attributes(values) <- if (is.matrix(values)) list(dim = dim(values))
+  values
 }
 
 check_vector <- function(x, arg, allow_inf) {
@@ -200,11 +719,30 @@ print.moreau_solver <- function(x, ...) {
 }
 
 #' @export
+print.moreau_compiled_solver <- function(x, ...) {
+  cat("<moreau_compiled_solver> ", x$batch_size, " problem", if (x$batch_size != 1L) "s",
+      " of ", x$n, " variable", if (x$n != 1L) "s", " and ",
+      x$m, " constraint row", if (x$m != 1L) "s", "\n", sep = "")
+  invisible(x)
+}
+
+#' @export
 print.moreau_solution <- function(x, ...) {
   cat("<moreau_solution>\n")
   cat("  status:     ", x$status, "\n", sep = "")
   cat("  objective:  ", format(x$obj_val), "\n", sep = "")
   cat("  iterations: ", x$iterations, "\n", sep = "")
+  cat("  solve time: ", format(x$solve_time), " s\n", sep = "")
+  invisible(x)
+}
+
+#' @export
+print.moreau_batch_solution <- function(x, ...) {
+  counts <- table(x$status)
+  cat("<moreau_batch_solution> ", length(x$status), " problem",
+      if (length(x$status) != 1L) "s", "\n", sep = "")
+  cat("  status:     ", paste0(names(counts), " (", counts, ")", collapse = ", "), "\n", sep = "")
+  cat("  iterations: ", min(x$iterations), " to ", max(x$iterations), "\n", sep = "")
   cat("  solve time: ", format(x$solve_time), " s\n", sep = "")
   invisible(x)
 }

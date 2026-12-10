@@ -94,6 +94,9 @@ moreau_control <- function(solver = c("auto", "ipm"),
 #' @param chordal_decomposition_merge_method how the cliques of a
 #'   decomposition are merged: `"clique_graph"`, `"parent_child"` or
 #'   `"none"`.
+#' @param warm_start_no_retry the statuses after which a warm-started solve
+#'   is accepted as it is. After any other status the problem is solved
+#'   again without the warm start, with a warning.
 #' @return an object of class `moreau_ipm_control`.
 #' @examples
 #' moreau_ipm_control(tol_gap_abs = 1e-6, tol_gap_rel = 1e-6)
@@ -117,8 +120,16 @@ moreau_ipm_control <- function(tol_gap_abs = 1e-8,
                                diff_smoothing_mu = 1e-4,
                                diff_smoothing_step_factor = 30,
                                chordal_decomposition_enable = TRUE,
-                               chordal_decomposition_merge_method = c("clique_graph", "parent_child", "none")) {
+                               chordal_decomposition_merge_method = c("clique_graph", "parent_child", "none"),
+                               warm_start_no_retry = c("Solved", "AlmostSolved", "MaxIterations",
+                                                       "CallbackTerminated")) {
   cuda_only <- "this linear solver exists only on CUDA"
+  if (!is.character(warm_start_no_retry) || anyNA(warm_start_no_retry) ||
+      !all(warm_start_no_retry %in% STATUS_NAMES)) {
+    cli::cli_abort(
+      "{.arg warm_start_no_retry} must be a character vector of solver statuses: {.val {STATUS_NAMES}}."
+    )
+  }
   direct_solve_method <- check_choice(
     direct_solve_method, c("auto", "qdldl", "faer-1t", "faer-nt", "faer"),
     "direct_solve_method",
@@ -160,7 +171,8 @@ moreau_ipm_control <- function(tol_gap_abs = 1e-8,
       diff_smoothing_mu = check_positive(diff_smoothing_mu, "diff_smoothing_mu"),
       diff_smoothing_step_factor = diff_smoothing_step_factor,
       chordal_decomposition_enable = check_flag(chordal_decomposition_enable, "chordal_decomposition_enable"),
-      chordal_decomposition_merge_method = chordal_decomposition_merge_method
+      chordal_decomposition_merge_method = chordal_decomposition_merge_method,
+      warm_start_no_retry = unique(warm_start_no_retry)
     ),
     class = "moreau_ipm_control"
   )
@@ -178,10 +190,13 @@ moreau_available_devices <- function() {
 }
 
 ## The settings the Rust side takes, as two named lists.
+## `warm_start_no_retry` is acted on in R and is not sent.
 control_encode <- function(control) {
+  ipm <- unclass(control$ipm)
+  ipm$warm_start_no_retry <- NULL
   list(
     settings = control[c("max_iter", "time_limit", "verbose", "yolo", "yolo_num_iters")],
-    ipm = c(unclass(control$ipm), list(max_threads = control$threads))
+    ipm = c(ipm, list(max_threads = control$threads))
   )
 }
 

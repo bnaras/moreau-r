@@ -20,7 +20,8 @@ for no quadratic term.}
 \pkg{Matrix} object.}
 
 \item{b}{the right-hand side of the constraints, a numeric vector of
-length \code{m}.}
+length \code{m}. An entry of an inequality row may be \code{Inf}: that row then
+does not constrain.}
 
 \item{cones}{the cones of the problem, from \code{\link[=moreau_cones]{moreau_cones()}}. Their rows
 must add up to \code{m}.}
@@ -60,7 +61,8 @@ cones \eqn{\mathcal{K}_1} on entries of \code{x} come from \code{\link[=moreau_c
 
 \code{moreau()} solves the problem in one call. \code{moreau_solver()} creates a
 solver object that keeps its factorization structure, and
-\code{\link[=moreau_solve]{moreau_solve()}} solves it.
+\code{\link[=moreau_solve]{moreau_solve()}} solves it, optionally from a warm start. To solve many
+problems of one structure at once, see \code{\link[=moreau_compiled_solver]{moreau_compiled_solver()}}.
 }
 \examples{
 ## minimize (x1^2 + x2^2) / 2 + 2 x1 + x2

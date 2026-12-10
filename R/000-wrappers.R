@@ -44,6 +44,12 @@ NULL
 
 ### wrapper functions for MoreauSolver
 
+`MoreauSolver_backward` <- function(self) {
+  function(`dx`, `dz`, `ds`, `dz_x` = NULL) {
+    .Call(savvy_MoreauSolver_backward__impl, `self`, `dx`, `dz`, `ds`, `dz_x`)
+  }
+}
+
 `MoreauSolver_num_threads` <- function(self) {
   function() {
     .Call(savvy_MoreauSolver_num_threads__impl, `self`)
@@ -56,17 +62,25 @@ NULL
   }
 }
 
+`MoreauSolver_setup_shared` <- function(self) {
+  function(`P_values`, `A_values`, `batch_size`) {
+    invisible(.Call(savvy_MoreauSolver_setup_shared__impl, `self`, `P_values`, `A_values`, `batch_size`))
+  }
+}
+
 `MoreauSolver_solve` <- function(self) {
-  function(`q`, `b`) {
-    .Call(savvy_MoreauSolver_solve__impl, `self`, `q`, `b`)
+  function(`q`, `b`, `warm_x` = NULL, `warm_z` = NULL, `warm_s` = NULL, `warm_z_x` = NULL) {
+    .Call(savvy_MoreauSolver_solve__impl, `self`, `q`, `b`, `warm_x`, `warm_z`, `warm_s`, `warm_z_x`)
   }
 }
 
 `.savvy_wrap_MoreauSolver` <- function(ptr) {
   e <- new.env(parent = emptyenv())
   e$.ptr <- ptr
+  e$`backward` <- `MoreauSolver_backward`(ptr)
   e$`num_threads` <- `MoreauSolver_num_threads`(ptr)
   e$`setup` <- `MoreauSolver_setup`(ptr)
+  e$`setup_shared` <- `MoreauSolver_setup_shared`(ptr)
   e$`solve` <- `MoreauSolver_solve`(ptr)
 
   class(e) <- c("moreau::MoreauSolver", "MoreauSolver", "savvy_moreau__sealed")

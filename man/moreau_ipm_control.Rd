@@ -24,7 +24,9 @@ moreau_ipm_control(
   diff_smoothing_mu = 1e-04,
   diff_smoothing_step_factor = 30,
   chordal_decomposition_enable = TRUE,
-  chordal_decomposition_merge_method = c("clique_graph", "parent_child", "none")
+  chordal_decomposition_merge_method = c("clique_graph", "parent_child", "none"),
+  warm_start_no_retry = c("Solved", "AlmostSolved", "MaxIterations",
+    "CallbackTerminated")
 )
 }
 \arguments{
@@ -65,6 +67,10 @@ cones are decomposed into smaller ones.}
 \item{chordal_decomposition_merge_method}{how the cliques of a
 decomposition are merged: \code{"clique_graph"}, \code{"parent_child"} or
 \code{"none"}.}
+
+\item{warm_start_no_retry}{the statuses after which a warm-started solve
+is accepted as it is. After any other status the problem is solved
+again without the warm start, with a warning.}
 }
 \value{
 an object of class \code{moreau_ipm_control}.
