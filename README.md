@@ -1,4 +1,4 @@
-# moreau
+# moreau <img src="man/figures/logo.png" align="right" height="139" alt="" />
 
 An R interface to [Moreau](https://github.com/moreau-project/moreau), a solver
 for convex conic optimization problems of the form
@@ -49,6 +49,8 @@ q <- rbind(c(2, 1, 0, -1), c(1, 1, 1, 1))  # one problem per column
 b <- matrix(c(1, 0.7, 0.7), nrow = 3, ncol = 4)
 moreau_solve(solver, q, b)$x
 ```
+
+`vignette("moreau")` is an introduction to the package.
 
 ## Threads
 

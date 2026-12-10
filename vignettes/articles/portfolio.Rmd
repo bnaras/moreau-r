@@ -1,0 +1,203 @@
+---
+title: "Portfolio optimization"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7,
+                      fig.height = 4.5, fig.align = "center")
+```
+
+```{r setup}
+library(moreau)
+```
+
+This example solves the Markowitz portfolio problem: once, then as a batch
+over a range of risk aversions, and finally inside a small learning loop
+that uses the derivatives of the solution.
+
+## The problem
+
+The mean-variance portfolio problem is
+
+$$
+\begin{aligned}
+\text{maximize} \quad & \mu^\top w - \tfrac{\gamma}{2} w^\top \Sigma w \\
+\text{subject to} \quad & \mathbf{1}^\top w = 1, \quad w \ge 0,
+\end{aligned}
+$$
+
+where $w$ holds the portfolio weights, $\mu$ the expected returns, $\Sigma$
+the covariance matrix of the returns and $\gamma$ the risk aversion. In the
+form of the solver it reads
+
+$$
+\begin{aligned}
+\text{minimize} \quad & \tfrac{1}{2} w^\top (\gamma \Sigma) w - \mu^\top w \\
+\text{subject to} \quad & \mathbf{1}^\top w + s_0 = 1, \quad s_0 = 0, \\
+& -w + s = 0, \quad s \ge 0.
+\end{aligned}
+$$
+
+## One portfolio
+
+```{r}
+portfolio <- function(mu, Sigma, gamma = 1) {
+  n <- length(mu)
+  A <- rbind(rep(1, n),     # sum(w) = 1
+             -diag(n))      # w >= 0
+  b <- c(1, rep(0, n))
+  cones <- moreau_cones(zero = 1, nonneg = n)
+  sol <- moreau(gamma * Sigma, -mu, A, b, cones)
+  if (sol$status != "Solved") {
+    stop("The solver ended with status ", sol$status)
+  }
+  sol$x
+}
+```
+
+Some market data: ten assets whose covariance has three factors.
+
+```{r}
+set.seed(42)
+n <- 10
+mu <- rnorm(n, sd = 0.1)
+loadings <- matrix(rnorm(n * 3), n, 3)
+Sigma <- tcrossprod(loadings) + 0.1 * diag(n)
+
+w <- portfolio(mu, Sigma, gamma = 2)
+round(w, 4)
+sum(w)
+c(return = sum(mu * w), variance = drop(t(w) %*% Sigma %*% w))
+```
+
+## A range of risk aversions
+
+Each risk aversion $\gamma$ gives another matrix $P = \gamma \Sigma$, with
+the same sparsity pattern. A compiled solver solves all of them at once. The
+values of `P` differ between the problems and are given as a matrix with one
+column per problem; `A`, `q` and `b` are shared.
+
+```{r}
+gammas <- c(0.5, 1, 2, 5, 10)
+batch <- length(gammas)
+
+A <- rbind(rep(1, n), -diag(n))
+b <- c(1, rep(0, n))
+solver <- moreau_compiled_solver(Sigma, A, moreau_cones(zero = 1, nonneg = n),
+                                 batch_size = batch,
+                                 control = moreau_control(threads = 2))
+
+## The values of gamma * Sigma, in the order of the pattern
+pat <- moreau_pattern(solver)
+P_values <- outer(Sigma[pat$P], gammas)
+dim(P_values)
+moreau_setup(solver, P_values = P_values)
+
+sol <- moreau_solve(solver,
+                    q = matrix(-mu, nrow = n, ncol = batch),
+                    b = matrix(b, nrow = n + 1, ncol = batch))
+sol$status
+```
+
+One column of `sol$x` per risk aversion:
+
+```{r}
+W <- sol$x
+data.frame(
+  gamma = gammas,
+  return = drop(mu %*% W),
+  variance = colSums(W * (Sigma %*% W)),
+  assets_held = colSums(W > 1e-6)
+)
+```
+
+A higher risk aversion gives up return for a lower variance, and spreads the
+portfolio over more assets.
+
+## Learning the expected returns
+
+Suppose the weights of a portfolio are observed, and the expected returns
+that produce them are wanted. With the loss
+
+$$\ell(\mu) = \|w^\star(\mu) - w_{\text{target}}\|^2,$$
+
+where $w^\star(\mu)$ is the solution of the portfolio problem, this is a
+minimization over $\mu$ that gradient descent can do: the solver provides
+the derivative of $w^\star$ with respect to $\mu$.
+
+```{r}
+set.seed(1)
+gamma <- 2
+Sigma <- 0.1 * diag(n)
+mu_true <- rnorm(n, sd = 0.1)
+w_target <- portfolio(mu_true, Sigma, gamma)
+round(w_target, 3)
+```
+
+In each step, the solver solves the problem for the current $\mu$,
+`moreau_backward()` turns the gradient of the loss with respect to $w$ into
+the gradient with respect to $q$, and since $q = -\mu$ the gradient with
+respect to $\mu$ is its negative.
+
+```{r}
+fit <- function(step, ipm = moreau_ipm_control(), steps = 100) {
+  ctl <- moreau_control(threads = 1, enable_grad = TRUE, ipm = ipm)
+  solver <- moreau_compiled_solver(gamma * Sigma, A,
+                                   moreau_cones(zero = 1, nonneg = n),
+                                   control = ctl)
+  mu <- rep(0, n)
+  loss <- numeric(steps)
+  for (k in seq_len(steps)) {
+    w <- moreau_solve(solver, -mu, b)$x[, 1]
+    loss[k] <- sum((w - w_target)^2)
+    grad <- moreau_backward(solver, dx = 2 * (w - w_target))
+    mu <- mu + step * grad$dq[, 1]     # d loss / d mu = - d loss / d q
+  }
+  list(mu = mu, w = w, loss = loss)
+}
+
+small <- fit(step = 0.01)
+signif(small$loss[c(1, 5, 10, 20, 100)], 3)
+round(rbind(fitted = small$w, target = w_target), 3)
+```
+
+The fitted returns reproduce the target weights. They need not equal
+`mu_true`: the weights do not change when a constant is added to all
+returns, and they say little about the returns of assets that are not held.
+
+### Where smoothed derivatives help
+
+With a larger step the same loop gets stuck:
+
+```{r}
+large <- fit(step = 0.05)
+signif(large$loss[c(1, 5, 10, 20, 100)], 3)
+round(large$w, 3)
+```
+
+An early step overshoots to a portfolio that holds one asset. There the
+solution does not react to small changes of $\mu$, the exact derivative is
+zero, and gradient descent stops. The smoothed derivative is not zero there,
+and the same step size converges:
+
+```{r}
+smooth <- fit(step = 0.05,
+              ipm = moreau_ipm_control(diff_method = "smoothed",
+                                       diff_smoothing_mu = 1e-2))
+signif(smooth$loss[c(1, 5, 10, 20, 100)], 3)
+```
+
+```{r learning, fig.alt = "Loss against gradient step on a logarithmic scale. With the exact derivative and step 0.01 the loss falls quickly to about 1e-8. With the exact derivative and step 0.05 it stays at about 0.2. With the smoothed derivative and step 0.05 it falls steadily."}
+cols <- c("#1b9e77", "#d95f02", "#7570b3")
+matplot(cbind(small$loss, large$loss, smooth$loss), type = "l", log = "y",
+        lty = 1, lwd = 2, col = cols, xlab = "gradient step", ylab = "loss")
+legend("right", bty = "n", lwd = 2, col = cols,
+       legend = c("exact, step 0.01", "exact, step 0.05",
+                  "smoothed, step 0.05"))
+```
+
+## Acknowledgment
+
+This example is adapted from the documentation of
+[Moreau](https://github.com/moreau-project/moreau), which is under the
+Apache License 2.0.

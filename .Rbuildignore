@@ -9,3 +9,7 @@
 ^\.gitignore$
 ^dev$
 ^update_authors\.R$
+^_pkgdown\.yml$
+^docs$
+^pkgdown$
+^vignettes/articles$

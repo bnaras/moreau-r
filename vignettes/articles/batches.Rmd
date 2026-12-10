@@ -1,0 +1,249 @@
+---
+title: "Batches and warm starts"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+```{r setup}
+library(moreau)
+```
+
+## Batches
+
+Many applications solve the same kind of problem again and again: one
+problem per scenario, per time step, per observation. When the problems
+share the sparsity patterns of `P` and `A` and the cones, a *compiled
+solver* analyzes that structure once and solves the problems in parallel.
+
+The work is in three steps.
+
+### 1. The structure
+
+`moreau_compiled_solver()` takes matrices `P` and `A` that give the sparsity
+patterns, the cones, and the number of problems in a batch.
+
+```{r}
+P <- diag(2)
+A <- rbind(c(1, 1),
+           c(1, 0),
+           c(0, 1))
+cones <- moreau_cones(zero = 1, nonneg = 2)
+
+solver <- moreau_compiled_solver(P, A, cones, batch_size = 4,
+                                 control = moreau_control(threads = 2))
+solver
+```
+
+Every nonzero entry of an ordinary matrix and every stored entry of a sparse
+`Matrix` object is part of the pattern. To keep an entry that is zero in
+these matrices but not in all problems, give a sparse `Matrix` object that
+stores it.
+
+### 2. The values of `P` and `A`
+
+The values of the matrices given in step 1 are used for all problems until
+`moreau_setup()` sets others, so this step is optional. `moreau_setup()`
+takes the values as a vector, used for all problems, or as a matrix with one
+column per problem.
+
+The values are ordered over the entries of the pattern **row by row**, and
+within a row by column. `moreau_pattern()` gives the row and column of every
+value:
+
+```{r}
+pat <- moreau_pattern(solver)
+pat$A
+```
+
+so that indexing a matrix with it extracts the values in the right order:
+
+```{r}
+A[pat$A]
+```
+
+This is not the order of the `x` slot of a sparse `Matrix` object, which
+goes column by column; indexing with the pattern works for both kinds of
+matrices.
+
+Here the third problem gets `10 * P`, and the others `P`:
+
+```{r}
+P_values <- matrix(P[pat$P], nrow = nrow(pat$P), ncol = 4)
+P_values[, 3] <- (10 * P)[pat$P]
+P_values
+moreau_setup(solver, P_values = P_values)
+```
+
+### 3. Solve
+
+`moreau_solve()` takes `q` and `b` as matrices with **one problem per
+column**: `q` is `n` by `batch_size` and `b` is `m` by `batch_size`.
+
+```{r}
+q <- rbind(c(2, 1, 0, -1),
+           c(1, 1, 1,  1))
+b <- matrix(c(1, 0.7, 0.7), nrow = 3, ncol = 4)
+sol <- moreau_solve(solver, q, b)
+sol
+```
+
+### The results
+
+`x`, `z` and `s` are matrices with one problem per column. The status, the
+objective values, the iteration counts and the residuals are vectors with
+one entry per problem.
+
+```{r}
+sol$x
+sol$status
+sol$iterations
+sol$x[, 3]      # the solution of problem 3
+```
+
+Check the statuses before using a batch: one problem can fail while the
+others are solved.
+
+### Solving again
+
+The solver object is made to be used again. Each call of `moreau_solve()`
+takes new `q` and `b`, and `moreau_setup()` replaces the values of `P` and
+`A`:
+
+```{r}
+moreau_setup(solver, P_values = P[pat$P])      # P for all problems again
+sol2 <- moreau_solve(solver, q + 0.1, b)
+sol2$x
+```
+
+### Threads
+
+A batch is solved on up to `threads` threads; one problem is always solved
+on one thread. The default of `threads` is
+
+- the option `moreau.threads`, when it is set;
+- otherwise half of the logical cores of the machine, and no more than the
+  environment variable `OMP_THREAD_LIMIT` when that is set.
+
+```{r, eval = FALSE}
+moreau_control(threads = 8)       # for one solver
+options(moreau.threads = 8)       # for the session
+```
+
+Compiled solvers with the same number of threads share one pool of worker
+threads while they exist. Because of these threads, Moreau does not support
+forking a process that holds compiled solvers. With `parallel::mclapply()`
+or a fork cluster, create the solvers inside the workers, and have none
+alive in the parent process when it forks.
+
+### Memory
+
+Moreau's documentation gives this estimate of the memory a batch takes:
+
+$$\text{batch size} \times (n + 2m) \times 8 \text{ bytes}.$$
+
+For large problems, weigh the batch size against the memory of the machine.
+
+## Warm starts
+
+A warm start begins a solve at an earlier solution. It helps when a sequence
+of related problems is solved:
+
+- problems whose data change slowly, such as the time steps of a controller;
+- sensitivity analysis, where `q` or `b` is perturbed slightly;
+- iterative algorithms that solve similar subproblems again and again.
+
+`moreau_solve()` takes the earlier solution in its argument `warm_start`: a
+solution returned by `moreau_solve()` or `moreau()` for a problem of the
+same structure, or any list with elements `x`, `z` and `s` (and `z_x` for a
+problem with direct cones).
+
+### One problem
+
+```{r}
+P <- 2 * diag(2)
+A <- rbind(c( 1,  1),
+           c(-1,  0),
+           c( 0, -1),
+           c( 1,  0),
+           c( 0,  1))
+b <- c(1, 0, 0, 1, 1)
+cones <- moreau_cones(zero = 1, nonneg = 4)
+
+solver <- moreau_solver(P, c(1, -1), A, b, cones)
+cold <- moreau_solve(solver)
+warm <- moreau_solve(solver, warm_start = cold)
+c(cold = cold$iterations, warm = warm$iterations)
+```
+
+A solution is also a start for a nearby problem, here with a slightly
+different `q`. The further the new problem is from the old one, the smaller
+the gain:
+
+```{r}
+solver2 <- moreau_solver(P, c(1.1, -0.9), A, b, cones)
+c(cold = moreau_solve(solver2)$iterations,
+  warm = moreau_solve(solver2, warm_start = cold)$iterations)
+```
+
+### A batch
+
+Each problem of a batch starts from its own column of the warm start:
+
+```{r}
+solver <- moreau_compiled_solver(P, A, cones, batch_size = 3,
+                                 control = moreau_control(threads = 2))
+q <- rbind(c( 1,  0.5, -1),
+           c(-1, -0.5,  1))
+b3 <- matrix(b, nrow = 5, ncol = 3)
+
+first <- moreau_solve(solver, q, b3)
+second <- moreau_solve(solver, q + 0.05, b3, warm_start = first)
+rbind(cold = first$iterations, warm = second$iterations)
+```
+
+### How it works
+
+Given a warm start, the interior point method
+
+1. scales the point as it scales the problem data;
+2. measures how good the point is, from its residuals and its duality gap;
+3. moves the point onto the central path, so that it lies in the interior of
+   the cones;
+4. starts its iterations from there.
+
+The point is given in the units of the original problem: the `x`, `z` and
+`s` of an earlier solution.
+
+### When a warm start fails
+
+A poor warm start, even a random one, is safe: the solve still converges,
+only not faster. If a warm-started solve nevertheless ends with a status
+outside `"Solved"`, `"AlmostSolved"`, `"MaxIterations"` and
+`"CallbackTerminated"`, the problem is solved again without the warm start,
+with a warning. In a batch, only the problems concerned are solved again.
+
+`warm_start_no_retry` of `moreau_ipm_control()` sets the statuses that are
+accepted as they are. To accept also a solve that ran out of time:
+
+```{r}
+ipm <- moreau_ipm_control(
+  warm_start_no_retry = c("Solved", "AlmostSolved", "MaxIterations",
+                          "MaxTime", "CallbackTerminated")
+)
+```
+
+### Notes
+
+- A warm start changes only the starting point. The structure of the
+  problem, its sparsity patterns and cones, must be that of the solver.
+- The active-set method (`moreau_control(solver = "active_set")`) takes warm
+  starts too. It starts from the set of constraints that are active at the
+  given point, which can save many iterations for similar problems.
+
+## Acknowledgment
+
+Parts of this text are adapted from the documentation of
+[Moreau](https://github.com/moreau-project/moreau), which is under the
+Apache License 2.0.

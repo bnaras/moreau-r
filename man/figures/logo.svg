@@ -1,0 +1,10 @@
+<svg width="518" height="600" viewBox="0 0 518 600" fill="none" xmlns="http://www.w3.org/2000/svg">
+<title>moreau</title>
+<!-- Hexagon in the colors of the Moreau project mark -->
+<path d="M259 6L513 153V447L259 594L5 447V153Z" fill="#5E4330" stroke="#DCD9CA" stroke-width="10" stroke-linejoin="round"/>
+<!-- The Moreau mark, from docs/_static/favicon.svg of moreau-project/moreau -->
+<g transform="translate(29 -16) scale(0.46)">
+<path d="M250 750V350L400 550L500 400L600 550L750 350V750" stroke="#DCD9CA" stroke-width="80" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</g>
+<text x="259" y="452" text-anchor="middle" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="74" font-weight="600" letter-spacing="2" fill="#DCD9CA">moreau</text>
+</svg>

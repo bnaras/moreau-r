@@ -1,0 +1,281 @@
+---
+title: "Solver settings"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+```{r setup}
+library(moreau)
+```
+
+All settings go through the argument `control` of `moreau()`,
+`moreau_solver()` and `moreau_compiled_solver()`. Three functions create
+them:
+
+- `moreau_control()`: the algorithm, the limits, the threads;
+- `moreau_ipm_control()`: the interior point method;
+- `moreau_active_set_control()`: the active-set method.
+
+## Overview
+
+```{r}
+ctl <- moreau_control(
+  solver = "auto",           # the algorithm: "auto", "ipm" or "active_set"
+  device = "auto",           # where to solve; this package has the CPU only
+  enable_grad = FALSE,       # keep what moreau_backward() needs
+  max_iter = 200,            # iteration limit
+  time_limit = Inf,          # time limit in seconds
+  verbose = FALSE,           # print the progress of the solver
+  yolo = FALSE,              # fixed number of iterations, no convergence test
+  yolo_num_iters = 15,       # that number
+  ipm = moreau_ipm_control(),   # settings of the interior point method
+  active_set = NULL          # settings of the active-set method
+)
+```
+
+The argument `threads` is described in the section on threads below. The
+size of a batch is not a setting: it is the argument `batch_size` of
+`moreau_compiled_solver()`.
+
+## The algorithm
+
+| `solver` | Cones | Good for |
+|---|---|---|
+| `"auto"` | all | The default: the same as `"ipm"`. |
+| `"ipm"` | all | General conic problems, high accuracy. |
+| `"active_set"` | zero and nonnegative only | Small quadratic programs; very fast solves and derivatives. |
+
+`"auto"` always selects the interior point method. The active-set method
+must be asked for. It is faster on small dense quadratic programs, but less
+robust: it can misreport problems that are infeasible, unbounded or rank
+deficient, and its exact derivatives are not smooth.
+
+```{r}
+P <- diag(2)
+q <- c(2, 1)
+A <- rbind(c(1, 1), c(1, 0), c(0, 1))
+b <- c(1, 0.7, 0.7)
+cones <- moreau_cones(zero = 1, nonneg = 2)
+
+moreau(P, q, A, b, cones)$x
+moreau(P, q, A, b, cones, control = moreau_control(solver = "active_set"))$x
+```
+
+## Limits
+
+```{r}
+ctl <- moreau_control(max_iter = 100, time_limit = 30)
+```
+
+A solve that reaches a limit ends with the status `"MaxIterations"` or
+`"MaxTime"` and returns its last iterate.
+
+## Derivatives
+
+`enable_grad = TRUE` makes the solver keep what `moreau_backward()` needs;
+see the article on derivatives.
+
+## The interior point method
+
+```{r}
+ipm <- moreau_ipm_control(
+  ## convergence
+  tol_gap_abs = 1e-8,        # absolute duality gap
+  tol_gap_rel = 1e-8,        # relative duality gap
+  tol_feas = 1e-8,           # primal and dual feasibility
+  tol_infeas_abs = 1e-8,     # detection of infeasibility, absolute
+  tol_infeas_rel = 1e-8,     # detection of infeasibility, relative
+  tol_ktratio = 1e-6,        # ratio of the homogenizing variables
+
+  ## the algorithm
+  max_step_fraction = 0.99,  # largest fraction of the step to the boundary
+  equilibrate_enable = TRUE, # rescale the problem data before the solve
+
+  ## the linear solver
+  direct_solve_method = "auto"
+)
+ctl <- moreau_control(ipm = ipm)
+```
+
+### Tolerances
+
+| Tolerance | Effect |
+|---|---|
+| `tol_gap_abs`, `tol_gap_rel` | Lower: a more accurate objective value. |
+| `tol_feas` | Lower: the constraints are satisfied more strictly. |
+| higher tolerances | Fewer iterations, less accuracy. |
+| lower tolerances | More iterations, more accuracy. |
+
+The default tolerances, `1e-8`, suit most applications.
+
+### Reduced tolerances
+
+When a solve cannot meet the tolerances, the solver tests a second, looser
+set. If those are met, the status is `"AlmostSolved"` (or
+`"AlmostPrimalInfeasible"`, `"AlmostDualInfeasible"`):
+
+```{r}
+ipm <- moreau_ipm_control(
+  reduced_tol_gap_abs = 5e-5,
+  reduced_tol_gap_rel = 5e-5,
+  reduced_tol_feas = 1e-4,
+  reduced_tol_infeas_abs = 5e-12,
+  reduced_tol_infeas_rel = 5e-5,
+  reduced_tol_ktratio = 1e-4
+)
+```
+
+These are the defaults.
+
+### The linear solver
+
+Each iteration solves a linear system, the KKT system.
+`direct_solve_method` selects the method:
+
+| Method | What it is |
+|---|---|
+| `"auto"` | The default: single-threaded faer. |
+| `"qdldl"` | A simplicial LDL factorization. Moreau's documentation reports that faer ties or beats it at every size measured. |
+| `"faer-1t"`, `"faer"` | faer, single-threaded. |
+| `"faer-nt"` | faer, allowed to use up to `threads` threads. |
+
+The methods `"cudss"`, `"riccati"` and `"woodbury"` of Moreau exist on CUDA
+only and are not available in this package.
+
+### Other settings
+
+- `diff_method`, `diff_smoothing_mu`, `diff_smoothing_step_factor`: exact or
+  smoothed derivatives; see the article on derivatives.
+- `chordal_decomposition_enable`, `chordal_decomposition_merge_method`: the
+  decomposition of sparse positive semidefinite cones; see the article on
+  cones.
+- `warm_start_no_retry`: the statuses after which a warm-started solve is
+  accepted without a second, cold solve; see the article on batches and
+  warm starts.
+
+## The active-set method
+
+```{r}
+as <- moreau_active_set_control(
+  ## convergence
+  primal_tol = 1e-6,         # primal feasibility
+  dual_tol = 1e-12,          # dual feasibility
+  zero_tol = 1e-11,          # below this a number counts as zero
+  pivot_tol = 1e-6,          # pivots of the factorization
+  progress_tol = 1e-14,      # smallest progress, to detect cycling
+
+  ## limits
+  iter_limit = 10000,        # iteration limit
+  cycle_tol = 10,            # iterations without progress before stopping
+  fval_bound = 1e30,         # objective bound that signals infeasibility
+
+  ## derivatives
+  diff_method = "exact",     # "exact" or "smoothed"
+  diff_smoothing_mu = 1e-4
+)
+ctl <- moreau_control(solver = "active_set", active_set = as)
+```
+
+The iteration limit of the active-set method is `max_iter` of
+`moreau_control()` when `active_set` is not given, and `iter_limit` of
+`moreau_active_set_control()` when it is.
+
+The active-set method stores `P` and `A` as dense matrices. Its memory grows
+with $n^2 + m n$, not with the number of nonzero entries: a solve needs
+about two dense copies, and more with `enable_grad = TRUE` or with values
+per problem. Creating such a solver warns when one dense copy exceeds 1 GiB.
+Use the interior point method for large sparse problems.
+
+Its derivatives come in two kinds:
+
+- `"exact"`, the default: fast and accurate, but discontinuous where a
+  constraint becomes active or inactive;
+- `"smoothed"`: continuous through such changes, as the smoothed derivative
+  of the interior point method. Larger values of `diff_smoothing_mu` give
+  smoother and less accurate gradients.
+
+The method takes warm starts: it begins with the constraints that are active
+at the given point, which can save many iterations when similar problems are
+solved in sequence.
+
+## Threads
+
+One problem is solved on one thread. A batch is solved on up to `threads`
+threads. The default of `threads` is the option `moreau.threads` when it is
+set; otherwise half of the logical cores of the machine, at least 1, and no
+more than the environment variable `OMP_THREAD_LIMIT` when that is set.
+
+```{r, eval = FALSE}
+moreau_control(threads = 4)      # for one solver
+options(moreau.threads = 4)      # for the session
+```
+
+## Common configurations
+
+High accuracy:
+
+```{r}
+ctl <- moreau_control(
+  max_iter = 500,
+  ipm = moreau_ipm_control(tol_gap_abs = 1e-10, tol_gap_rel = 1e-10,
+                           tol_feas = 1e-10)
+)
+```
+
+Fast and approximate:
+
+```{r}
+ctl <- moreau_control(
+  max_iter = 100,
+  ipm = moreau_ipm_control(tol_gap_abs = 1e-6, tol_gap_rel = 1e-6,
+                           tol_feas = 1e-6)
+)
+```
+
+A batch with derivatives and a time limit:
+
+```{r}
+ctl <- moreau_control(threads = 2, enable_grad = TRUE, time_limit = 60)
+```
+
+## A fixed number of iterations
+
+With `yolo = TRUE` the interior point method runs exactly `yolo_num_iters`
+iterations and does not test for convergence. This suits work with a strict
+time budget in which the number of iterations needed is roughly known, such
+as warm-started solves in real-time control. This mode is marked
+experimental in Moreau.
+
+```{r}
+ctl <- moreau_control(yolo = TRUE, yolo_num_iters = 10)
+sol <- moreau(P, q, A, b, cones, control = ctl)
+sol$status
+sol$x
+```
+
+- Every problem returns the status `"MaxIterations"`.
+- The solver keeps the last iterate that is free of `NaN`, so more
+  iterations than convergence needs do no harm.
+- It cannot be combined with `enable_grad = TRUE`, and it turns `verbose`
+  off.
+- The active-set method has no such mode.
+
+To choose `yolo_num_iters`, solve the problem once with the usual settings,
+look at `iterations`, and take that number or a little more.
+
+## Differences from Moreau's Python package
+
+- There is no CUDA device yet: `device` is `"auto"` or `"cpu"`, and both
+  select the CPU.
+- There is no `auto_tune` setting, which in Python measures the linear
+  solvers on the first solve.
+- `batch_size` is an argument of `moreau_compiled_solver()`.
+- The statuses are strings, such as `"Solved"`.
+
+## Acknowledgment
+
+Parts of this text are adapted from the documentation of
+[Moreau](https://github.com/moreau-project/moreau), which is under the
+Apache License 2.0.

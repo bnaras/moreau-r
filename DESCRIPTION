@@ -42,6 +42,9 @@ Imports:
     parallel,
     rlang
 Suggests:
+    knitr,
     Matrix,
+    rmarkdown,
     tinytest
+VignetteBuilder: knitr
 Config/roxygen2/version: 8.1.1

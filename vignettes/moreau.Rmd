@@ -1,0 +1,262 @@
+---
+title: "Getting started with moreau"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Getting started with moreau}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+has_matrix <- requireNamespace("Matrix", quietly = TRUE)
+```
+
+The package is an interface to [Moreau](https://github.com/moreau-project/moreau),
+a solver for convex conic optimization problems of the form
+
+$$
+\begin{aligned}
+\text{minimize} \quad & \tfrac{1}{2} x^\top P x + q^\top x \\
+\text{subject to} \quad & A x + s = b, \quad s \in \mathcal{K},
+\end{aligned}
+$$
+
+where $x$ has $n$ entries, the slack $s$ has $m$ entries, $P$ is symmetric
+positive semidefinite, and $\mathcal{K}$ is a product of cones. Entries of
+$x$ can also be constrained to cones directly, without rows of $A$.
+
+This vignette solves a first problem, explains what the solver returns, and
+gives a short tour of the rest: solver objects and warm starts, batches,
+derivatives and settings.
+
+```{r setup}
+library(moreau)
+```
+
+## A first problem
+
+Take the quadratic program
+
+$$
+\begin{aligned}
+\text{minimize} \quad & \tfrac{1}{2}(x_1^2 + x_2^2) + 2 x_1 + x_2 \\
+\text{subject to} \quad & x_1 + x_2 = 1, \quad x_1 \le 0.7, \quad x_2 \le 0.7.
+\end{aligned}
+$$
+
+### 1. The problem data
+
+The objective gives `P` and `q`. Each constraint is one row of `A` and `b`.
+
+```{r}
+P <- diag(2)
+q <- c(2, 1)
+
+A <- rbind(c(1, 1),   # x1 + x2 = 1
+           c(1, 0),   # x1 <= 0.7
+           c(0, 1))   # x2 <= 0.7
+b <- c(1, 0.7, 0.7)
+```
+
+### 2. The cones
+
+The cone of a row says what its slack `s = b - A x` must satisfy. A slack in
+the *zero cone* is zero, which makes the row an equality. A slack in the
+*nonnegative cone* is nonnegative, which makes the row the inequality
+`A x <= b`. Here the first row is an equality and the next two are
+inequalities:
+
+```{r}
+cones <- moreau_cones(zero = 1, nonneg = 2)
+cones
+```
+
+### 3. Solve
+
+```{r}
+sol <- moreau(P, q, A, b, cones)
+sol
+```
+
+### 4. The results
+
+The solution is a list:
+
+```{r}
+sol$x                # the primal solution
+round(sol$z, 6)      # the dual solution, one entry per row
+round(sol$s, 6)      # the slack, b - A x
+sol$status
+sol$obj_val
+sol$iterations
+```
+
+It also holds the dual objective value `obj_val_dual`, the residuals `r_prim`
+and `r_dual`, and the times `construction_time`, `setup_time` and
+`solve_time`, in seconds.
+
+## The status
+
+Always look at `status` before using a solution. Its values are:
+
+| Status | Meaning |
+|--------|---------|
+| `"Solved"` | An optimal solution was found. |
+| `"PrimalInfeasible"` | The constraints cannot be satisfied. |
+| `"DualInfeasible"` | The problem is unbounded. |
+| `"AlmostSolved"` | Near-optimal: the looser, reduced tolerances were met. |
+| `"AlmostPrimalInfeasible"` | Likely infeasible, at the reduced tolerances. |
+| `"AlmostDualInfeasible"` | Likely unbounded, at the reduced tolerances. |
+| `"MaxIterations"` | The iteration limit was reached. |
+| `"MaxTime"` | The time limit was reached. |
+| `"NumericalError"` | The solver ran into numerical difficulties. |
+| `"InsufficientProgress"` | The solver stalled. |
+
+A problem without a feasible point, for example:
+
+```{r}
+## x1 + x2 = 1 with x1 <= 0.3 and x2 <= 0.3
+moreau(P, q, A, c(1, 0.3, 0.3), cones)$status
+```
+
+## The matrices
+
+`P` and `A` are ordinary numeric matrices or matrices of package
+[Matrix](https://CRAN.R-project.org/package=Matrix). For large problems use
+sparse `Matrix` objects: the solver works with the sparsity pattern.
+
+```{r, eval = has_matrix}
+A_sparse <- Matrix::sparseMatrix(i = c(1, 1, 2, 3), j = c(1, 2, 1, 2),
+                                 x = 1, dims = c(3, 2))
+moreau(Matrix::Diagonal(2), q, A_sparse, b, cones)$x
+```
+
+`P` must be symmetric, with **both triangles** given; a matrix that holds
+one triangle only is an error. Symmetrize a matrix that is symmetric only up
+to rounding with `(P + t(P)) / 2`. `P = NULL` stands for a problem without a
+quadratic term, a linear or conic program.
+
+An entry of `b` in an inequality row may be `Inf`: that row then does not
+constrain.
+
+## The cones
+
+`moreau_cones()` describes the cones of the slack:
+
+| Argument | Cone | Rows it takes |
+|----------|------|---------------|
+| `zero` | zero cone: equalities | one per equality |
+| `nonneg` | nonnegative cone: inequalities | one per inequality |
+| `soc` | second-order cones, $\|v\|_2 \le t$ | the dimension of each cone |
+| `psd` | positive semidefinite cones | $k(k+1)/2$ for a $k \times k$ matrix |
+| `exp` | exponential cones | 3 each |
+| `power` | power cones | 3 each |
+| `gen_power` | generalized power cones | `length(alpha) + dim2` each |
+
+The rows of `A` and `b` must be **stacked in this order**: all rows of the
+zero cone first, then the nonnegative cone, the second-order cones, and so
+on. The solver cannot detect rows in a wrong order. It reads them as other
+constraints, and the result is typically a false `"PrimalInfeasible"` or the
+solution of another problem.
+
+A second-order cone as an example: the point of the unit disk closest to
+$c = (3, 4)$. The rows of a second-order cone are $(t, v)$ with
+$\|v\|_2 \le t$; here $t = 1$ and $v = x$.
+
+```{r}
+## minimize ||x - c||^2 / 2  subject to  ||x|| <= 1
+A_soc <- rbind(c(0, 0),    # s1 = 1
+               -diag(2))   # (s2, s3) = x
+sol_soc <- moreau(diag(2), -c(3, 4), A_soc, c(1, 0, 0), moreau_cones(soc = 3))
+sol_soc$x
+```
+
+The argument `dir_cones` of `moreau_cones()` places entries of `x` in a cone
+directly, without rows of `A`; see `?moreau_dir_cone`.
+
+## Solver objects and warm starts
+
+`moreau()` creates a solver and solves once. `moreau_solver()` creates the
+solver object and `moreau_solve()` solves it, optionally starting from an
+earlier solution:
+
+```{r}
+solver <- moreau_solver(P, q, A, b, cones)
+cold <- moreau_solve(solver)
+warm <- moreau_solve(solver, warm_start = cold)
+c(cold = cold$iterations, warm = warm$iterations)
+```
+
+A warm start helps when a sequence of similar problems is solved, each
+started from the solution of the one before.
+
+## Batches
+
+`moreau_compiled_solver()` holds the structure that many problems share: the
+sparsity patterns of `P` and `A`, and the cones. The problems may differ in
+`q` and `b` (and in the values of `P` and `A`, see `?moreau_setup`), and are
+solved in parallel. Batched quantities are matrices with **one problem per
+column**.
+
+```{r}
+batch <- moreau_compiled_solver(P, A, cones, batch_size = 4,
+                                control = moreau_control(threads = 2))
+q_batch <- rbind(c(2, 1, 0, -1),
+                 c(1, 1, 1,  1))
+b_batch <- matrix(b, nrow = 3, ncol = 4)
+sol_batch <- moreau_solve(batch, q_batch, b_batch)
+sol_batch$status
+sol_batch$x
+```
+
+## Derivatives
+
+A solver created with `enable_grad = TRUE` can differentiate its solution
+with respect to the problem data. `moreau_backward()` takes the gradient of
+a scalar loss with respect to the solution and returns the gradient of that
+loss with respect to `P`, `q`, `A` and `b`.
+
+```{r}
+solver <- moreau_solver(P, q, A, b, cones,
+                        control = moreau_control(enable_grad = TRUE))
+sol <- moreau_solve(solver)
+## The loss is x1, so its gradient with respect to x is (1, 0).
+grad <- moreau_backward(solver, dx = c(1, 0))
+round(grad$dq, 6)
+round(grad$db, 6)
+```
+
+The last line says that $x_1$ grows at rate 1 with the first entry of `b`
+and decreases at rate 1 with the third: $x_2$ sits at its bound 0.7, so
+$x_1 = b_1 - b_3$.
+
+## Settings
+
+`moreau_control()` collects the settings: the algorithm, limits on
+iterations and time, the number of threads, and through
+`moreau_ipm_control()` and `moreau_active_set_control()` the tolerances of
+the two algorithms.
+
+```{r}
+ctl <- moreau_control(max_iter = 50,
+                      ipm = moreau_ipm_control(tol_gap_abs = 1e-10,
+                                               tol_gap_rel = 1e-10,
+                                               tol_feas = 1e-10))
+moreau(P, q, A, b, cones, control = ctl)$x
+```
+
+The default algorithm is an interior point method, which solves all problems
+the package accepts. For small quadratic programs,
+`moreau_control(solver = "active_set")` selects a dual active-set method.
+
+One problem is solved on one thread. A batch is solved on up to `threads`
+threads; the default is half of the logical cores, and no more than the
+environment variable `OMP_THREAD_LIMIT` when that is set. Change it with
+`moreau_control(threads = )` or `options(moreau.threads = )`.
+
+## Acknowledgment
+
+Parts of this text are adapted from the documentation of
+[Moreau](https://github.com/moreau-project/moreau), which is under the
+Apache License 2.0.

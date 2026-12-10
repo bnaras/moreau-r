@@ -1,0 +1,47 @@
+template:
+  bootstrap: 5
+  math-rendering: mathjax
+
+reference:
+- title: Solve a problem
+  desc: One problem, in one call or through a solver object.
+  contents:
+  - moreau
+  - moreau_solve
+- title: Cones
+  desc: The cones of the slack, and direct cones on the variable.
+  contents:
+  - moreau_cones
+  - moreau_dir_cone
+- title: Batches
+  desc: Many problems of one structure, solved in parallel.
+  contents:
+  - moreau_compiled_solver
+  - moreau_pattern
+- title: Derivatives
+  desc: The gradient of a loss with respect to the problem data.
+  contents:
+  - moreau_backward
+- title: Settings
+  contents:
+  - moreau_control
+  - moreau_ipm_control
+  - moreau_active_set_control
+  - moreau_available_devices
+- title: The package
+  contents:
+  - moreau-package
+
+articles:
+- title: Guide
+  navbar: Guide
+  contents:
+  - articles/cones
+  - articles/batches
+  - articles/derivatives
+  - articles/settings
+- title: Examples
+  navbar: Examples
+  contents:
+  - articles/portfolio
+  - articles/mpc

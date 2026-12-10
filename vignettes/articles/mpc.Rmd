@@ -1,0 +1,209 @@
+---
+title: "Model predictive control"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7,
+                      fig.height = 4.5, fig.align = "center")
+```
+
+```{r setup}
+library(moreau)
+library(Matrix)
+```
+
+A model predictive controller chooses its next input by solving an
+optimization problem over a horizon of future steps, applies the first
+input, and repeats. This example builds that problem with sparse matrices,
+solves it for one state, for a batch of states, and in a closed loop with
+warm starts.
+
+## The problem
+
+Linear model predictive control with a quadratic cost:
+
+$$
+\begin{aligned}
+\text{minimize} \quad & \sum_{t=0}^{N-1} \bigl(x_t^\top Q x_t + u_t^\top R u_t\bigr) + x_N^\top Q_f x_N \\
+\text{subject to} \quad & x_{t+1} = A x_t + B u_t, \quad t = 0, \ldots, N - 1, \\
+& x_{\min} \le x_t \le x_{\max}, \quad u_{\min} \le u_t \le u_{\max}, \\
+& x_0 = x_{\text{init}}.
+\end{aligned}
+$$
+
+$x_t$ is the state and $u_t$ the input at time $t$; $A$ and $B$ describe the
+dynamics; $Q$, $R$ and $Q_f$ are the cost matrices; $N$ is the horizon.
+
+## The matrices
+
+The variable of the solver stacks the states and inputs in the order
+$(x_0, u_0, x_1, u_1, \ldots, x_N)$. Two selection matrices pick the states
+and the inputs out of it; everything else follows from them with Kronecker
+products. The rows are, in the order the cones require: the dynamics and the
+initial state (equalities), then the bounds (inequalities).
+
+```{r}
+build_mpc <- function(A, B, Q, R, Q_f, N, x_min, x_max, u_min, u_max) {
+  nx <- nrow(B)
+  nu <- ncol(B)
+  n <- (N + 1) * nx + N * nu
+
+  ## Sx %*% z stacks x_0, ..., x_N and Su %*% z stacks u_0, ..., u_{N-1}
+  x_cols <- unlist(lapply(0:N, function(t) t * (nx + nu) + seq_len(nx)))
+  u_cols <- unlist(lapply(seq_len(N) - 1,
+                          function(t) t * (nx + nu) + nx + seq_len(nu)))
+  Sx <- sparseMatrix(i = seq_along(x_cols), j = x_cols, x = 1,
+                     dims = c(length(x_cols), n))
+  Su <- sparseMatrix(i = seq_along(u_cols), j = u_cols, x = 1,
+                     dims = c(length(u_cols), n))
+  I_N <- Diagonal(N)
+
+  ## The cost: block diagonal in the states and in the inputs
+  P <- crossprod(Sx, bdiag(kronecker(I_N, Q), Q_f) %*% Sx) +
+    crossprod(Su, kronecker(I_N, R) %*% Su)
+
+  ## The dynamics: A x_t + B u_t - x_{t+1} = 0
+  now  <- cbind(I_N, 0)        # picks x_0, ..., x_{N-1}
+  then <- cbind(0, I_N)        # picks x_1, ..., x_N
+  dynamics <- kronecker(now, A) %*% Sx + kronecker(I_N, B) %*% Su -
+    kronecker(then, Diagonal(nx)) %*% Sx
+
+  ## The initial state: x_0 = x_init, with x_init in b
+  initial <- Sx[seq_len(nx), , drop = FALSE]
+
+  ## The bounds: -x <= -x_min, x <= x_max, -u <= -u_min, u <= u_max
+  bounds <- rbind(-Sx, Sx, -Su, Su)
+  b_bounds <- c(rep(-x_min, N + 1), rep(x_max, N + 1),
+                rep(-u_min, N), rep(u_max, N))
+
+  list(P = P, A = rbind(dynamics, initial, bounds), b_bounds = b_bounds,
+       cones = moreau_cones(zero = (N + 1) * nx, nonneg = length(b_bounds)),
+       nx = nx, nu = nu, N = N, n = n)
+}
+
+## The right-hand side for an initial state
+mpc_b <- function(problem, x_init) {
+  c(rep(0, problem$N * problem$nx), x_init, problem$b_bounds)
+}
+```
+
+The cost of the solver is $\tfrac{1}{2} z^\top P z$, half of the cost above,
+which has the same minimizer.
+
+## One step
+
+A double integrator in the plane: the state holds a position and a velocity,
+the input is an acceleration.
+
+```{r}
+dt <- 0.1
+A <- rbind(c(1, 0, dt,  0),
+           c(0, 1,  0, dt),
+           c(0, 0,  1,  0),
+           c(0, 0,  0,  1))
+B <- rbind(c(0.5 * dt^2, 0),
+           c(0, 0.5 * dt^2),
+           c(dt, 0),
+           c(0, dt))
+
+Q <- diag(c(1, 1, 0.1, 0.1))
+R <- 0.1 * diag(2)
+Q_f <- 10 * Q
+
+problem <- build_mpc(A, B, Q, R, Q_f, N = 10,
+                     x_min = c(-10, -10, -2, -2), x_max = c(10, 10, 2, 2),
+                     u_min = c(-1, -1), u_max = c(1, 1))
+dim(problem$A)
+problem$cones
+```
+
+Solve for an initial state and read off the first input, which follows the
+first state in the variable:
+
+```{r}
+x_init <- c(5, 3, 0, 0)
+sol <- moreau(problem$P, rep(0, problem$n), problem$A, mpc_b(problem, x_init),
+              problem$cones)
+sol$status
+u_first <- sol$x[problem$nx + seq_len(problem$nu)]
+u_first
+```
+
+Far from the origin, the controller accelerates toward it as hard as the
+bounds allow.
+
+## A batch of initial states
+
+Only the right-hand side `b` depends on the initial state. A compiled solver
+therefore solves the problem for many initial states at once: here for 100
+random positions, at rest.
+
+```{r}
+set.seed(2)
+batch <- 100
+x_inits <- rbind(matrix(runif(2 * batch, -5, 5), nrow = 2),
+                 matrix(0, nrow = 2, ncol = batch))
+
+solver <- moreau_compiled_solver(problem$P, problem$A, problem$cones,
+                                 batch_size = batch,
+                                 control = moreau_control(threads = 2))
+b_batch <- apply(x_inits, 2, function(x0) mpc_b(problem, x0))
+sol <- moreau_solve(solver, q = matrix(0, problem$n, batch), b = b_batch)
+table(sol$status)
+
+u_first <- sol$x[problem$nx + seq_len(problem$nu), ]
+dim(u_first)
+round(u_first[, 1:5], 3)
+```
+
+## A closed loop with warm starts
+
+In a closed loop, the problem of one step differs little from that of the
+step before, so the previous solution is a good starting point. The loop
+below applies the first input to the system, moves to the next state and
+solves again, with and without warm starts.
+
+```{r}
+loop_solver <- moreau_compiled_solver(problem$P, problem$A, problem$cones,
+                                      control = moreau_control(threads = 1))
+
+closed_loop <- function(x, steps, warm) {
+  states <- matrix(NA_real_, problem$nx, steps + 1)
+  states[, 1] <- x
+  iterations <- integer(steps)
+  previous <- NULL
+  for (k in seq_len(steps)) {
+    sol <- moreau_solve(loop_solver, rep(0, problem$n), mpc_b(problem, x),
+                        warm_start = if (warm) previous)
+    u <- sol$x[problem$nx + seq_len(problem$nu), 1]
+    x <- drop(A %*% x + B %*% u)
+    states[, k + 1] <- x
+    iterations[k] <- sol$iterations
+    previous <- sol
+  }
+  list(states = states, iterations = iterations)
+}
+
+cold <- closed_loop(x_init, steps = 80, warm = FALSE)
+warm <- closed_loop(x_init, steps = 80, warm = TRUE)
+c(cold = sum(cold$iterations), warm = sum(warm$iterations))
+max(abs(cold$states - warm$states))
+```
+
+The warm-started loop takes fewer iterations and steers the system along the
+same path:
+
+```{r loop, fig.alt = "The two position coordinates against time. They start at 5 and 3, cross zero after about three to four seconds, and settle at zero."}
+time <- dt * (0:80)
+matplot(time, t(warm$states[1:2, ]), type = "l", lty = 1, lwd = 2,
+        col = c("#1b9e77", "#d95f02"), xlab = "time", ylab = "position")
+abline(h = 0, lty = 3)
+legend("topright", bty = "n", lwd = 2, col = c("#1b9e77", "#d95f02"),
+       legend = c("first coordinate", "second coordinate"))
+```
+
+## Acknowledgment
+
+This example is adapted from the documentation of
+[Moreau](https://github.com/moreau-project/moreau), which is under the
+Apache License 2.0.

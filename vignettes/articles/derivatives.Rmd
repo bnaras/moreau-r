@@ -1,0 +1,283 @@
+---
+title: "Derivatives of the solution"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7,
+                      fig.height = 4.5, fig.align = "center")
+```
+
+```{r setup}
+library(moreau)
+```
+
+The solution of a problem is a function of its data: of `P`, `q`, `A` and
+`b`. The solver can differentiate that function. This makes it possible to
+put an optimization problem inside a larger computation and to fit its data
+by gradient descent, or to ask how sensitive a solution is to its inputs.
+
+## The backward pass
+
+Suppose a scalar loss $\ell$ depends on the solution $(x, z, s)$.
+`moreau_backward()` takes the gradients of $\ell$ with respect to $x$, $z$
+and $s$ and returns the gradients of $\ell$ with respect to the data. It is
+the reverse (adjoint) mode of differentiation: one call, whatever the number
+of entries of the data.
+
+The solver must be created with `enable_grad = TRUE`, and solved first.
+
+```{r}
+## minimize (x1^2 + x2^2) / 2 + 2 x1 + x2
+## subject to x1 + x2 = 1, x1 <= 0.7, x2 <= 0.7
+P <- diag(2)
+q <- c(2, 1)
+A <- rbind(c(1, 1),
+           c(1, 0),
+           c(0, 1))
+b <- c(1, 0.7, 0.7)
+cones <- moreau_cones(zero = 1, nonneg = 2)
+
+solver <- moreau_solver(P, q, A, b, cones,
+                        control = moreau_control(enable_grad = TRUE))
+sol <- moreau_solve(solver)
+sol$x
+```
+
+Take the loss $\ell = x_1$. Its gradient with respect to $x$ is $(1, 0)$,
+and it does not depend on $z$ and $s$, whose gradients may be left out:
+
+```{r}
+grad <- moreau_backward(solver, dx = c(1, 0))
+names(grad)
+round(grad$dq, 6)
+round(grad$db, 6)
+```
+
+At the solution the constraint $x_2 \le 0.7$ is active, so
+$x_1 = b_1 - b_3$: the loss grows at rate 1 with $b_1$, falls at rate 1 with
+$b_3$, and does not react to small changes of `q` or of $b_2$.
+
+The result is a list with elements `dP_values`, `dq`, `dA_values` and `db`.
+Use the names, not the positions.
+
+### Gradients with respect to the matrices
+
+`dP_values` and `dA_values` have one entry per entry of the sparsity
+pattern, in the order of `moreau_pattern()`: row by row, and within a row by
+column. `moreau_as_matrix()` puts them into matrices:
+
+```{r}
+round(grad$dA_values, 6)
+round(moreau_as_matrix(solver, grad$dA_values), 6)
+round(moreau_as_matrix(solver, grad$dP_values, "P"), 6)
+```
+
+Only the rows that are active at the solution, the equality and the bound on
+$x_2$, have gradients. `P` has none: the solution is fixed by those two
+rows.
+
+An entry of `P` off the diagonal and its mirror image are two entries of the
+pattern, and each has its own gradient. For a perturbation that keeps `P`
+symmetric, add the two.
+
+### A check by finite differences
+
+The gradient with respect to `b`, compared with central differences:
+
+```{r}
+x1 <- function(b) moreau(P, q, A, b, cones)$x[1]
+h <- 1e-6
+fd <- vapply(1:3, function(i) {
+  e <- replace(numeric(3), i, h)
+  (x1(b + e) - x1(b - e)) / (2 * h)
+}, numeric(1))
+round(rbind(backward = grad$db, finite_differences = fd), 6)
+```
+
+### Batches
+
+For a compiled solver, the gradients are matrices with one problem per
+column, as the solutions are:
+
+```{r}
+solver <- moreau_compiled_solver(
+  P, A, cones, batch_size = 3,
+  control = moreau_control(threads = 2, enable_grad = TRUE)
+)
+q3 <- rbind(c(2, 0, 0.5),
+            c(1, 1, 0.3))
+b3 <- matrix(b, nrow = 3, ncol = 3)
+sol <- moreau_solve(solver, q3, b3)
+sol$x
+
+## The loss is the sum of x1 over the problems.
+grad <- moreau_backward(solver, dx = rbind(rep(1, 3), 0))
+round(grad$dq, 6)
+```
+
+In the first two problems $x$ is fixed by the equality and an active bound,
+so `q` has no effect. In the third no bound is active: $x_1$ falls as $q_1$
+grows and rises as $q_2$ grows.
+
+### Problems without a solution
+
+A problem that ended without a solution has nothing to differentiate. This
+is the case for the statuses `"PrimalInfeasible"`, `"DualInfeasible"`,
+`"AlmostPrimalInfeasible"`, `"AlmostDualInfeasible"`, `"NumericalError"`
+and `"InsufficientProgress"`. `moreau_backward()` stops with an error if the
+gradients `dx`, `dz`, `ds` or `dz_x` of such a problem are not exactly zero.
+After `"MaxIterations"` and `"MaxTime"` the last iterate is differentiated
+as it is.
+
+In a batch, exclude the failed problems from the loss by setting their
+columns to zero. The other problems are then differentiated as usual:
+
+```{r}
+b_bad <- b3
+b_bad[, 2] <- c(1, 0.3, 0.3)          # problem 2 is infeasible
+sol <- moreau_solve(solver, q3, b_bad)
+sol$status
+
+dx <- rbind(rep(1, 3), 0)
+dx[, sol$status != "Solved"] <- 0
+round(moreau_backward(solver, dx = dx)$db, 6)
+```
+
+## Smoothed derivatives
+
+The solution of a conic problem is not differentiable everywhere. Where the
+set of active constraints changes, the derivative jumps. Gradient descent
+through such a jump can stall: on one side of it the gradient is zero.
+
+The smoothed derivative replaces the exact one by the derivative at a nearby
+point of the central path, which varies smoothly with the data. It is
+selected with `diff_method = "smoothed"`, and `diff_smoothing_mu` sets the
+amount of smoothing:
+
+```{r}
+ctl <- moreau_control(
+  enable_grad = TRUE,
+  ipm = moreau_ipm_control(diff_method = "smoothed", diff_smoothing_mu = 1e-4)
+)
+```
+
+Larger values of `diff_smoothing_mu` give smoother gradients that are
+further from the exact ones; smaller values come closer to the exact,
+discontinuous gradients.
+
+### The effect of smoothing
+
+Take the smallest example,
+
+$$\text{minimize} \quad \tfrac{1}{2} x^2 + q x \quad \text{subject to} \quad x \ge 0,$$
+
+whose solution is $x^\star = \max(-q, 0)$. Its derivative with respect to
+$q$ is $-1$ for $q < 0$ and $0$ for $q > 0$, with a jump at $q = 0$ where
+the constraint becomes active.
+
+One batch holds the problem for a grid of values of $q$, and one backward
+pass with $\partial \ell / \partial x = 1$ for every problem gives all the
+derivatives:
+
+```{r}
+q_grid <- seq(-0.5, 0.5, length.out = 201)
+
+dx_dq <- function(method, mu = 1e-4) {
+  ctl <- moreau_control(
+    threads = 2, enable_grad = TRUE,
+    ipm = moreau_ipm_control(diff_method = method, diff_smoothing_mu = mu)
+  )
+  ## x >= 0 is the row -x + s = 0 with s >= 0
+  solver <- moreau_compiled_solver(matrix(1), matrix(-1),
+                                   moreau_cones(nonneg = 1),
+                                   batch_size = length(q_grid), control = ctl)
+  moreau_solve(solver, rbind(q_grid), rbind(0 * q_grid))
+  drop(moreau_backward(solver, dx = rbind(1 + 0 * q_grid))$dq)
+}
+
+mus <- c(1e-4, 1e-3, 1e-2)
+smoothed <- sapply(mus, function(mu) dx_dq("smoothed", mu))
+exact <- dx_dq("exact")
+```
+
+```{r smoothing, fig.alt = "The exact derivative of the solution with respect to q is a step from -1 to 0 at q = 0. The smoothed derivatives are S-shaped curves through -0.5 at q = 0, wider for larger values of the smoothing parameter."}
+cols <- c("#1b9e77", "#d95f02", "#7570b3")
+matplot(q_grid, smoothed, type = "l", lty = 1, lwd = 2, col = cols,
+        xlab = "q", ylab = expression(partialdiff * x / partialdiff * q),
+        main = "Exact and smoothed derivatives")
+lines(q_grid, exact, lty = 2, lwd = 2)
+legend("topleft", bty = "n", lwd = 2, lty = c(2, 1, 1, 1),
+       col = c("black", cols),
+       legend = c("exact", paste("smoothed, mu =", format(mus))))
+```
+
+The exact derivative (dashed) jumps at $q = 0$. The smoothed derivatives
+pass through the jump continuously, more gradually for larger
+`diff_smoothing_mu`.
+
+### How it works
+
+The exact backward pass differentiates the optimality conditions of the
+problem. It uses the derivative of the projection onto the dual cone, which
+is discontinuous at the boundary of the cone. The smoothed pass replaces
+that derivative $H$ with
+
+$$H_\mu = \bigl(I + \mu \nabla^2 \varphi^*(z_\mu)\bigr)^{-1},$$
+
+where $\varphi^*$ is the barrier function of the dual cone and $z_\mu$ is a
+point of the central path with complementarity $\mu$. This operator is
+smooth in $\mu$ and in the problem data.
+
+To get that point, the interior point method first converges as usual. It
+then walks the complementarity back up to the target $\mu$ with centering
+steps, which does not change the solution it returns. This takes two or
+three more factorizations, which Moreau's documentation puts at 30 to 50
+percent of the solve.
+
+### The settings
+
+| Setting of `moreau_ipm_control()` | Default | Meaning |
+|---|---|---|
+| `diff_method` | `"auto"` | `"auto"`, `"exact"` or `"smoothed"`; `"auto"` selects `"exact"`. |
+| `diff_smoothing_mu` | `1e-4` | The target smoothing level; larger is smoother. |
+| `diff_smoothing_step_factor` | `30` | How fast the refinement raises $\mu$ in each step. |
+
+The active-set method has the same choice, in
+`moreau_active_set_control()`:
+
+```{r}
+ctl <- moreau_control(
+  solver = "active_set", enable_grad = TRUE,
+  active_set = moreau_active_set_control(diff_method = "smoothed",
+                                         diff_smoothing_mu = 1e-4)
+)
+```
+
+### Which one to use
+
+Use the smoothed derivative when
+
+- a loss is minimized by gradient descent and has kinks where active sets
+  change;
+- the gradients are noisy or jump, and a stabilizing effect is wanted;
+- gradients that vary continuously with the data are needed.
+
+Use the exact derivative, the default, when
+
+- the most accurate gradients are needed;
+- the data do not cross changes of the active set;
+- sensitivities are computed, not a model trained.
+
+### Limitations
+
+- The smoothed derivative is for problems with zero, nonnegative and
+  second-order cones: linear, quadratic and second-order cone programs.
+  Asking for it with exponential, power or generalized power cones is an
+  error.
+- It is marked experimental in Moreau.
+
+## Acknowledgment
+
+Parts of this text are adapted from the documentation of
+[Moreau](https://github.com/moreau-project/moreau), which is under the
+Apache License 2.0.

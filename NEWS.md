@@ -8,3 +8,4 @@ First release, an interface to version 0.5.0 of the 'Moreau' solver.
 - Batches of problems that share a sparsity structure, solved in parallel.
 - Warm starts.
 - Derivatives of the solution with respect to the problem data.
+- A vignette, "Getting started with moreau".

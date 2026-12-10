@@ -5,3 +5,10 @@
 *.tar.gz
 src/rust/vendor/
 src/.cargo/
+docs/
+inst/doc/
+vignettes/*.html
+vignettes/*.R
+vignettes/articles/*.html
+vignettes/articles/*.R
+vignettes/articles/*_files/

@@ -1,0 +1,338 @@
+---
+title: "Cones"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+```{r setup}
+library(moreau)
+```
+
+A problem for the solver has the form
+
+$$
+\begin{aligned}
+\text{minimize} \quad & \tfrac{1}{2} x^\top P x + q^\top x \\
+\text{subject to} \quad & A x + s = b, \quad s \in \mathcal{K}_2, \quad
+  x \in \mathcal{K}_1.
+\end{aligned}
+$$
+
+$\mathcal{K}_2$ constrains the slack $s$ and is described by the arguments
+`zero` to `gen_power` of `moreau_cones()`. $\mathcal{K}_1$ constrains
+entries of $x$ directly and is described by its argument `dir_cones`. This
+article defines the cones, shows how each is written, and then turns to
+direct cones.
+
+## The cones of the slack
+
+| Argument of `moreau_cones()` | Cone | Rows |
+|---|---|---|
+| `zero` | $\{0\}$: equalities | the number given |
+| `nonneg` | $\{s \ge 0\}$: inequalities | the number given |
+| `soc` | second-order cones | the dimension of each cone, at least 2 |
+| `psd` | positive semidefinite cones | $k(k+1)/2$ for matrix size $k$ |
+| `exp` | exponential cones | 3 each |
+| `power` | power cones | 3 each |
+| `gen_power` | generalized power cones | `length(alpha) + dim2` each |
+
+For example:
+
+```{r}
+cones <- moreau_cones(
+  zero = 1,                 # 1 equality
+  nonneg = 3,               # 3 inequalities
+  soc = c(3, 5),            # second-order cones of dimension 3 and 5
+  psd = 4,                  # a 4 by 4 semidefinite cone: 10 rows
+  exp = 1,                  # 1 exponential cone: 3 rows
+  power = 0.5,              # 1 power cone: 3 rows
+  gen_power = list(list(alpha = c(0.3, 0.7), dim2 = 2))   # 4 rows
+)
+cones
+```
+
+These cones take $1 + 3 + (3 + 5) + 10 + 3 + 3 + 4 = 32$ rows.
+
+### The order of the rows
+
+The rows of `A` and `b` must be stacked cone by cone in this order:
+
+1. zero cone rows;
+2. nonnegative cone rows;
+3. second-order cone rows, one block per cone, in the order of `soc`;
+4. positive semidefinite cone rows, $k(k+1)/2$ per cone, in the order of
+   `psd`;
+5. exponential cone rows, 3 per cone;
+6. power cone rows, 3 per cone, in the order of `power`;
+7. generalized power cone rows, one block per cone.
+
+Rows in a wrong order are **not detected**. They are read as constraints of
+another cone, which typically gives a false `"PrimalInfeasible"` or a wrong
+solution.
+
+### Definitions
+
+**Second-order cone** of dimension $d \ge 2$, with rows $(t, v)$:
+
+$$\mathcal{K}_{\text{soc}}^d = \{(t, v) \in \mathbb{R} \times \mathbb{R}^{d-1} : \|v\|_2 \le t\}.$$
+
+**Positive semidefinite cone** of matrix size $k$, with $k(k+1)/2$ rows that
+hold a symmetric matrix in scaled vector form (see below):
+
+$$\mathcal{K}_{\text{psd}}^k = \{s \in \mathbb{R}^{k(k+1)/2} : \text{mat}(s) \succeq 0\}.$$
+
+**Exponential cone**, with rows $(s_1, s_2, s_3)$:
+
+$$\mathcal{K}_{\exp} = \text{cl}\{(s_1, s_2, s_3) : s_2 \exp(s_1 / s_2) \le s_3, \; s_2 > 0\}.$$
+
+**Power cone** with exponent $\alpha \in (0, 1)$, with rows $(s_1, s_2, s_3)$:
+
+$$\mathcal{K}_{\text{pow}}(\alpha) = \{(s_1, s_2, s_3) : s_1^{\alpha} s_2^{1 - \alpha} \ge |s_3|, \; s_1 \ge 0, \; s_2 \ge 0\}.$$
+
+**Generalized power cone** with exponents $\alpha_i > 0$ that sum to 1, with
+rows $(p, w)$:
+
+$$\mathcal{K}_{\text{gpow}}(\alpha, d_2) = \Bigl\{(p, w) \in \mathbb{R}^{d_1} \times \mathbb{R}^{d_2} : \prod_{i=1}^{d_1} p_i^{\alpha_i} \ge \|w\|_2, \; p \ge 0\Bigr\}.$$
+
+Here $d_1$ is the number of exponents and $d_2 \ge 1$ is `dim2`.
+
+## Writing a constraint
+
+A constraint "$F x + g$ lies in the cone" is written with the rows
+`A = -F` and `b = g`, since then $s = b - A x = F x + g$. The examples below
+all follow this rule.
+
+### Second-order cone
+
+The point of the unit disk closest to $c = (3, 4)$. The cone rows are
+$(1, x)$:
+
+```{r}
+## minimize ||x - c||^2 / 2  subject to  ||x|| <= 1
+A <- rbind(c(0, 0),
+           -diag(2))
+b <- c(1, 0, 0)
+sol <- moreau(diag(2), -c(3, 4), A, b, moreau_cones(soc = 3))
+sol$x
+```
+
+### Exponential cone
+
+Minimize $w$ subject to $w \ge e^u$ and $u = 1$. The variable is
+$x = (u, w)$, and the cone rows are $(u, 1, w)$:
+
+```{r}
+A <- rbind(c( 1,  0),    # u = 1
+           c(-1,  0),    # s1 = u
+           c( 0,  0),    # s2 = 1
+           c( 0, -1))    # s3 = w
+b <- c(1, 0, 1, 0)
+sol <- moreau(NULL, c(0, 1), A, b, moreau_cones(zero = 1, exp = 1))
+sol$x
+exp(1)
+```
+
+### Power cone
+
+Maximize $t$ subject to $x_1^{0.3} x_2^{0.7} \ge |t|$ and $x_1 + x_2 = 1$.
+The maximum is at $x = (0.3, 0.7)$:
+
+```{r}
+A <- rbind(c(1, 1, 0),   # x1 + x2 = 1
+           -diag(3))     # (x1, x2, t) in the power cone
+b <- c(1, 0, 0, 0)
+sol <- moreau(NULL, c(0, 0, -1), A, b, moreau_cones(zero = 1, power = 0.3))
+round(sol$x, 3)
+0.3^0.3 * 0.7^0.7
+```
+
+### Generalized power cone
+
+The same with three exponents: maximize $w$ subject to
+$p_1^{0.2} p_2^{0.3} p_3^{0.5} \ge |w|$ and $p_1 + p_2 + p_3 = 1$.
+
+```{r}
+alpha <- c(0.2, 0.3, 0.5)
+A <- rbind(c(1, 1, 1, 0),
+           -diag(4))
+b <- c(1, 0, 0, 0, 0)
+cones <- moreau_cones(zero = 1,
+                      gen_power = list(list(alpha = alpha, dim2 = 1)))
+sol <- moreau(NULL, c(0, 0, 0, -1), A, b, cones)
+round(sol$x, 3)
+prod(alpha^alpha)
+```
+
+## Positive semidefinite cones
+
+The rows of a positive semidefinite cone hold a symmetric $k \times k$
+matrix $X$ as a vector of length $k(k+1)/2$: the upper triangle, column by
+column, with the off-diagonal entries scaled by $\sqrt{2}$,
+
+$$\text{svec}(X) = (X_{11}, \; \sqrt{2} X_{12}, \; X_{22}, \; \sqrt{2} X_{13}, \; \sqrt{2} X_{23}, \; X_{33}, \; \ldots).$$
+
+The scaling preserves inner products:
+$\text{tr}(X Y) = \text{svec}(X)^\top \text{svec}(Y)$. The entry $(i, j)$
+with $i \le j$ is at position $j (j - 1) / 2 + i$.
+
+| Matrix size | Rows |
+|---|---|
+| 1 | 1 (the same as a nonnegative row) |
+| 2 | 3 |
+| 3 | 6 |
+| 4 | 10 |
+| $k$ | $k(k+1)/2$ |
+
+Two small functions convert between the forms:
+
+```{r}
+svec <- function(X) {
+  scale <- ifelse(row(X) == col(X), 1, sqrt(2))
+  (X * scale)[upper.tri(X, diag = TRUE)]
+}
+
+smat <- function(v) {
+  k <- (sqrt(8 * length(v) + 1) - 1) / 2
+  X <- matrix(0, k, k)
+  X[upper.tri(X, diag = TRUE)] <- v
+  X <- X + t(X) - diag(diag(X), k)
+  X / ifelse(row(X) == col(X), 1, sqrt(2))
+}
+```
+
+As an example, the positive semidefinite matrix closest to a symmetric
+matrix $C$ in the Frobenius norm. With $x = \text{svec}(X)$ the problem is to
+minimize $\tfrac{1}{2}\|x - \text{svec}(C)\|^2$ subject to $x$ in the cone:
+
+```{r}
+C <- rbind(c( 2, -1,  3),
+           c(-1,  1,  0),
+           c( 3,  0, -1))
+sol <- moreau(diag(6), -svec(C), -diag(6), rep(0, 6), moreau_cones(psd = 3))
+sol$status
+X <- smat(sol$x)
+X
+```
+
+The answer is known in closed form: set the negative eigenvalues of $C$ to
+zero.
+
+```{r}
+e <- eigen(C, symmetric = TRUE)
+X_exact <- e$vectors %*% diag(pmax(e$values, 0)) %*% t(e$vectors)
+max(abs(X - X_exact))
+```
+
+Several cones and other constraints combine as usual, in the order given
+above:
+
+```{r}
+## 2 equalities, 3 inequalities, a 3 by 3 and a 2 by 2 semidefinite cone:
+## 2 + 3 + 6 + 3 = 14 rows
+moreau_cones(zero = 2, nonneg = 3, psd = c(3, 2))
+```
+
+### Sparse semidefinite cones
+
+When the matrix in a semidefinite cone is sparse, the interior point method
+can replace the cone by several smaller ones (a chordal decomposition). This
+is an exact reformulation: the solution returned has the dimensions of the
+original problem. It is on by default and is controlled by
+`chordal_decomposition_enable` and `chordal_decomposition_merge_method` of
+`moreau_ipm_control()`.
+
+The sparsity is that of the cone's rows of `A` and `b` together: an entry of
+the matrix counts as absent only if its row of `A` is empty and its entry of
+`b` is zero. For one problem, `moreau()` and `moreau_solver()` read the
+zeros off `b`. For a batch, `b` differs between problems, so
+`moreau_compiled_solver()` takes the argument `b_pattern` that says which
+entries of `b` can be nonzero; without it no entry of `b` is assumed to be
+zero.
+
+A decomposition does not always pay: fill-in, the added variables and the
+recovery of the solution can cost more than the smaller cones save. Compare
+the solve times with the setting on and off.
+
+## Direct cones
+
+When a cone constrains entries of `x` themselves, such as $x_J \ge 0$ or
+$x_J$ in a second-order cone, writing it with rows of `A` adds a row, a
+slack entry and a cone entry for every such entry of `x`. A *direct cone*
+states the constraint without them:
+
+$$
+\begin{aligned}
+\text{minimize} \quad & \tfrac{1}{2} x^\top P x + q^\top x \\
+\text{subject to} \quad & A x + s = b, \quad s \in \mathcal{K}_2, \\
+& x_J \in \mathcal{K}_J \quad \text{for each direct cone } J.
+\end{aligned}
+$$
+
+`moreau_dir_cone()` describes one direct cone: its kind and the indices of
+the entries of `x`. The order of the indices is the order of the cone's
+entries: $(t, v)$ for a second-order cone, the scaled vector form for a
+semidefinite cone, and so on. No entry of `x` may belong to two direct
+cones. Direct cones and cones of the slack can be combined.
+
+```{r}
+## minimize ||x||^2 / 2 + q' x
+## subject to x[1] >= 0 and (x[2], x[3], x[4]) in a second-order cone
+P <- diag(4)
+q <- c(2, -1, 3, 0)
+cones <- moreau_cones(dir_cones = list(
+  moreau_dir_cone("nonneg", 1),
+  moreau_dir_cone("soc", 2:4)
+))
+sol <- moreau(P, q, A = matrix(0, 0, 4), b = numeric(), cones)
+round(sol$x, 6)
+```
+
+The problem has no rows at all. The duals of the direct cones are returned
+as `z_x`, one entry per index, cone after cone:
+
+```{r}
+round(sol$z_x, 6)
+```
+
+The same problem with rows of `A` has four rows and four slack entries, and
+the same solution:
+
+```{r}
+sol_rows <- moreau(P, q, -diag(4), rep(0, 4), moreau_cones(nonneg = 1, soc = 3))
+round(sol_rows$x, 6)
+round(sol_rows$z, 6)
+```
+
+The kinds are `"nonneg"`, `"soc"`, `"psd"`, `"exp"`, `"power"` and
+`"gen_power"`; the last two take the exponents in `alpha`, and `"gen_power"`
+also `dim2`:
+
+```{r}
+moreau_dir_cone("psd", 1:6)                         # a 3 by 3 matrix
+moreau_dir_cone("power", 1:3, alpha = 0.3)
+moreau_dir_cone("gen_power", 1:4, alpha = c(0.4, 0.6), dim2 = 2)
+```
+
+Notes:
+
+- A problem with direct cones is smaller than the same problem with rows,
+  and is typically faster to solve and to differentiate. Moreau's
+  documentation reports a factor of about 2.5 for a single second-order
+  cone.
+- Direct cones work in batches and with `moreau_backward()`, which takes the
+  gradient with respect to `z_x` in its argument `dz_x`.
+- The active-set method does not support direct cones.
+- The solver rescales the problem data before the solve. A second-order or
+  semidefinite cone is not invariant under a separate scaling of each entry,
+  so the entries of such a direct cone share one scaling factor. This is
+  automatic.
+- Direct semidefinite cones are not decomposed. If the matrix is known to be
+  block diagonal, state each block as its own direct cone.
+
+## Acknowledgment
+
+Parts of this text are adapted from the documentation of
+[Moreau](https://github.com/moreau-project/moreau), which is under the
+Apache License 2.0.
