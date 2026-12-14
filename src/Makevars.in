@@ -6,6 +6,12 @@ FEATURE_FLAGS = @FEATURE_FLAGS@
 # Add flags if necessary
 RUSTFLAGS =
 
+# rustc itself links a dynamic library that the solver crate (moreau-cpu)
+# declares, against R's BLAS, LAPACK and Fortran runtime. It is given R's C
+# compiler as its linker, since that is the compiler sure to find them: the
+# runtime of Flang is in a directory that only clang searches.
+RUST_LINKER = @RUST_LINKER@
+
 TARGET_DIR = $(CURDIR)/rust/target
 LIBDIR = $(TARGET_DIR)/$(TARGET)/$(subst dev,debug,$(PROFILE))
 STATLIB = $(LIBDIR)/libmoreau_r.a
@@ -56,6 +62,7 @@ $(STATLIB):
 	    mkdir -p $(CARGOTMP) && \
 	    cp ./rust/cargo_vendor_config.toml $(CARGOTMP)/config.toml && \
 	    export CARGO_HOME="$(CARGOTMP)" && \
+	    export RUSTFLAGS="$(RUSTFLAGS) $(RUST_LINKER)" && \
 	    cargo build $(CARGO_BUILD_ARGS) --offline; \
 	  else \
 	    export CARGO_PROFILE_DEV_PANIC="abort" && \

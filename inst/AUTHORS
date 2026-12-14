@@ -335,7 +335,7 @@ py_literal (version 0.4.0):
 quote (version 1.0.42):
   David Tolnay
 
-r-src (version 0.2.2):
+r-src (version 0.2.3):
   Balasubramanian Narasimhan
 
 rand (version 0.8.5):

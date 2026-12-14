@@ -327,7 +327,7 @@ py_literal (version 0.4.0):
 quote (version 1.0.42):
   (no copyright statement in its files; authors: David Tolnay)
 
-r-src (version 0.2.2):
+r-src (version 0.2.3):
   Copyright 2023 The r-src Developers
 
 rand (version 0.8.5):

@@ -68,8 +68,24 @@ fi
 # At most two cargo jobs by default (CRAN policy); MOREAU_CARGO_JOBS overrides.
 CARGO_JOBS="${MOREAU_CARGO_JOBS:-2}"
 
+# rustc is given R's C compiler as its linker (see src/Makevars.in). R's CC
+# can carry a compiler launcher in front ("ccache gcc") and flags behind
+# ("gcc -std=gnu23"): skip the launchers that the Rust cc crate also
+# recognizes and take the first word after them.
+CC_ALONE=""
+for word in `"${R_HOME}/bin/R" CMD config CC`; do
+  case "${word##*/}" in
+    ccache|sccache|distcc|icecc|cachepot|buildcache) ;;
+    *) CC_ALONE="${word}"; break ;;
+  esac
+done
+if [ -n "${CC_ALONE}" ]; then
+  RUST_LINKER="-C linker=${CC_ALONE}"
+fi
+
 sed \
   -e "s/@TARGET@/${TARGET}/" \
+  -e "s|@RUST_LINKER@|${RUST_LINKER}|" \
   -e "s/@PROFILE@/${PROFILE}/" \
   -e "s/@CARGO_JOBS@/${CARGO_JOBS}/" \
   -e "s/@FEATURE_FLAGS@/${FEATURE_FLAGS}/" \

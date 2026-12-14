@@ -653,7 +653,7 @@ License: MIT OR Apache-2.0
 ------------------------------
 
 Name:    r-src
-Files:   vendor/r-src-0.2.2/*
+Files:   vendor/r-src-0.2.3/*
 Authors: Balasubramanian Narasimhan
 License: MIT
 

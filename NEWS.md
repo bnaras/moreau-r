@@ -9,3 +9,4 @@ First release, an interface to version 0.5.0 of the 'Moreau' solver.
 - Warm starts.
 - Derivatives of the solution with respect to the problem data.
 - A vignette, "Getting started with moreau".
+- The package now installs with clang 23 and Flang 23.

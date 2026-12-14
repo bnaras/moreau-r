@@ -24,6 +24,7 @@
 #include "moreau/solver/active_set/backward.hpp"
 #include "moreau/active_set_c_api.h"
 #include <chrono>
+#include <exception>
 #include <cstring>
 #include <cmath>
 #include <limits>
